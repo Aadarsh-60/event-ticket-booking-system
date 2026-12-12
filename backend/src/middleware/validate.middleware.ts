@@ -1,11 +1,11 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { ZodSchema } from 'zod';
+import type { ZodType, ZodTypeDef } from 'zod';
 import { ValidationError } from '../domain/errors';
 
 /**
  * Validates req.body against a Zod schema and replaces req.body with parsed output.
  */
-export function validateBody<T>(schema: ZodSchema<T>) {
+export function validateBody<T>(schema: ZodType<T, ZodTypeDef, unknown>) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const result = schema.safeParse(req.body);
     if (!result.success) {
@@ -25,7 +25,7 @@ export function validateBody<T>(schema: ZodSchema<T>) {
 /**
  * Validates req.query against a Zod schema and stores parsed query in res.locals.validatedQuery.
  */
-export function validateQuery<T>(schema: ZodSchema<T>) {
+export function validateQuery<T>(schema: ZodType<T, ZodTypeDef, unknown>) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const result = schema.safeParse(req.query);
     if (!result.success) {
