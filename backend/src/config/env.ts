@@ -1,17 +1,18 @@
 export interface AppConfig {
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
-  databasePath: string;
+  databaseUrl: string;
   jwtSecret: string;
   jwtExpiresIn: string;
   corsOrigin: string;
 }
 
 const DEFAULT_DEV_JWT_SECRET = 'dev-only-insecure-secret-change-in-production-32chars';
+const DEFAULT_DEV_DATABASE_URL = 'postgresql://postgres:postgres@localhost:5433/event_booking';
 
 /**
  * Parses and validates runtime configuration from environment variables.
- * Rejects in-memory database paths and weak production secrets early at startup.
+ * Enforces a PostgreSQL connection URL and strong production JWT secrets.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const rawEnv = env.NODE_ENV ?? 'development';
@@ -26,14 +27,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error(`Invalid PORT value: "${rawPort}". Expected an integer between 1 and 65535.`);
   }
 
-  const databasePath = (env.DATABASE_PATH ?? './data/event_booking.db').trim();
-  if (!databasePath || databasePath === ':memory:' || databasePath.startsWith('file::memory:')) {
+  const databaseUrl = (
+    env.DATABASE_URL ?? (nodeEnv === 'production' ? '' : DEFAULT_DEV_DATABASE_URL)
+  ).trim();
+
+  if (
+    !databaseUrl ||
+    (!databaseUrl.startsWith('postgres://') && !databaseUrl.startsWith('postgresql://'))
+  ) {
     throw new Error(
-      'Invalid DATABASE_PATH: an in-memory SQLite database is not permitted. Provide a persistent file path.'
+      'Invalid DATABASE_URL: expected a valid PostgreSQL connection string (postgresql://... or postgres://...).'
     );
   }
 
-  const jwtSecret = (env.JWT_SECRET ?? (nodeEnv === 'production' ? '' : DEFAULT_DEV_JWT_SECRET)).trim();
+  const jwtSecret = (
+    env.JWT_SECRET ?? (nodeEnv === 'production' ? '' : DEFAULT_DEV_JWT_SECRET)
+  ).trim();
   if (nodeEnv === 'production' && jwtSecret.length < 32) {
     throw new Error('Invalid JWT_SECRET: production requires a secret of at least 32 characters.');
   }
@@ -47,7 +56,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return {
     nodeEnv,
     port,
-    databasePath,
+    databaseUrl,
     jwtSecret,
     jwtExpiresIn,
     corsOrigin,

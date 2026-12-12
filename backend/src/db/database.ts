@@ -1,41 +1,64 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import Database from 'better-sqlite3';
+import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
+
+export interface DatabaseManagerOptions {
+  schema?: string;
+  maxConnections?: number;
+}
+
+const SAFE_SCHEMA_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 /**
- * Manages a persistent SQLite database connection and serialized write transactions.
+ * Manages a PostgreSQL connection pool and ACID transactional execution.
  */
 export class DatabaseManager {
-  public readonly db: Database.Database;
+  public readonly pool: Pool;
 
-  constructor(databasePath: string) {
-    const trimmed = databasePath.trim();
-    if (!trimmed || trimmed === ':memory:' || trimmed.startsWith('file::memory:')) {
+  constructor(databaseUrl: string, options: DatabaseManagerOptions = {}) {
+    const trimmed = databaseUrl.trim();
+    if (!trimmed || (!trimmed.startsWith('postgres://') && !trimmed.startsWith('postgresql://'))) {
       throw new Error(
-        'In-memory database is not allowed. Please specify a persistent file path.'
+        'Invalid database URL. Please provide a PostgreSQL connection string (postgresql://...).'
       );
     }
 
-    const resolvedPath = path.resolve(trimmed);
-    fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
+    if (options.schema && !SAFE_SCHEMA_NAME.test(options.schema)) {
+      throw new Error(`Invalid PostgreSQL schema name: "${options.schema}"`);
+    }
 
-    this.db = new Database(resolvedPath);
-    // WAL mode and busy_timeout protect concurrent reads/writes; foreign_keys enforces relational integrity.
-    this.db.pragma('journal_mode = WAL');
-    this.db.pragma('foreign_keys = ON');
-    this.db.pragma('busy_timeout = 5000');
+    this.pool = new Pool({
+      connectionString: trimmed,
+      max: options.maxConnections ?? 10,
+      ...(options.schema ? { options: `-c search_path=${options.schema},public` } : {}),
+    });
+  }
+
+  public query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params?: unknown[]
+  ): Promise<QueryResult<T>> {
+    return this.pool.query<T>(text, params);
   }
 
   /**
-   * Executes a synchronous unit of work inside a BEGIN IMMEDIATE transaction
-   * so concurrent writers serialize cleanly without lost updates.
+   * Executes an asynchronous unit of work inside a PostgreSQL transaction.
+   * Automatically commits on success and rolls back on any error.
    */
-  public runInTransaction<T>(work: () => T): T {
-    const tx = this.db.transaction(work);
-    return tx.immediate();
+  public async runInTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await work(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
-  public close(): void {
-    this.db.close();
+  public async close(): Promise<void> {
+    await this.pool.end();
   }
 }
