@@ -1,0 +1,175 @@
+# EventPass — Event Ticket Booking System
+
+A full-stack **Event Ticket Booking System** built with **Node.js, TypeScript, Express, SQLite (`better-sqlite3`), React 19, Tailwind CSS, and Vitest**, developed module-by-module using strict **Test-Driven Development (Red → Green → Refactor)**.
+
+---
+
+## Features
+
+### Backend REST API
+- **Authentication & RBAC (`JWT` + `bcryptjs`)**: User registration (`POST /api/auth/register`), login (`POST /api/auth/login`), role-based access control (`user` / `admin`), and privilege-escalation protection on public signup.
+- **Event Management**:
+  - Admin-only creation (`POST /api/events`), update (`PUT /api/events/:id`), deletion (`DELETE /api/events/:id`), and seat replenishment (`POST /api/events/:id/add-seats`).
+  - Unique case-insensitive `eventCode` enforcement across creates and updates.
+  - Chronological upcoming events feed (`GET /api/events`) and multi-criteria search (`GET /api/events/search`) by `name`, `venue`, `category`, `startDate`–`endDate`, and `minPrice`–`maxPrice` with SQL `LIKE` wildcard escaping.
+- **Bookings & Concurrency Safety**:
+  - Atomic ticket booking (`POST /api/events/:id/book`) and owner-only cancellation (`POST /api/bookings/:id/cancel`) wrapped in SQLite `BEGIN IMMEDIATE` transactions to prevent overselling and double-cancellation under concurrent requests.
+  - Price snapshot (`totalPrice = ticketPrice * tickets` at booking time) stored on every booking record.
+  - Strict validation: positive whole ticket counts, no past-event bookings or cancellations, and user-scoped booking history (`GET /api/bookings/me`).
+
+### Frontend SPA (React + TypeScript + Tailwind CSS)
+- **Authentication**: Responsive Login & Registration pages with inline error alerts and quick-fill demo buttons for reviewers.
+- **Events Dashboard**: Live upcoming events grid, collapsible advanced filters (name, venue, category, date range, price range), and a **Book Tickets** modal with live total calculation. The Book button is automatically disabled when an event is **Sold Out** or **Already Started**.
+- **My Bookings**: Displays booking history with status badges (`confirmed` / `cancelled`), price snapshots, and a **Cancel Booking** button shown only on cancellable upcoming bookings.
+- **Admin Panel**: Dedicated management table for admins to create, edit, delete events, and replenish seats.
+
+---
+
+## Project Structure
+
+```text
+event-ticket-booking-system/
+├── backend/                  # Express + TypeScript + SQLite API
+│   ├── src/
+│   │   ├── config/           # Environment config validation
+│   │   ├── controllers/      # HTTP request/response handlers
+│   │   ├── db/               # SQLite DatabaseManager, migrations, seeder
+│   │   ├── domain/           # Typed errors and domain entities
+│   │   ├── middleware/       # Auth (JWT/Admin), Zod validation, error handler
+│   │   ├── repositories/     # SQLite repositories & DIP interfaces
+│   │   ├── routes/           # Express routers
+│   │   ├── services/         # Business logic layer
+│   │   ├── scripts/          # CLI seed script
+│   │   ├── app.ts            # Express app factory
+│   │   └── server.ts         # HTTP server entrypoint
+│   └── tests/                # Unit, integration, and concurrency tests
+├── frontend/                 # Vite + React + TypeScript + Tailwind SPA
+│   ├── src/
+│   │   ├── api/              # Typed fetch API client
+│   │   ├── components/       # Navbar, EventCard, SearchFilters, Modals
+│   │   ├── context/          # AuthContext
+│   │   ├── pages/            # Login, Register, Dashboard, MyBookings, AdminEvents
+│   │   └── types/            # Frontend TypeScript interfaces
+│   └── tests/                # Vitest + React Testing Library specs
+├── docs/
+│   ├── ARCHITECTURE.md       # System design & concurrency documentation
+│   ├── TEST_REPORT.md        # Detailed test suite & coverage report
+│   └── screenshots/          # Application screenshots directory
+├── prompts/                  # Raw AI session chat transcripts
+└── README.md
+```
+
+---
+
+## Local Setup & Running Instructions
+
+### Prerequisites
+- **Node.js** v20+ (tested on Node v22 LTS)
+- **npm** v10+
+
+### 1. Backend Setup
+
+```bash
+cd backend
+npm install
+cp .env.example .env
+```
+
+Review `backend/.env` (defaults work out of the box for local development):
+- `PORT=4000`
+- `DATABASE_PATH=./data/event_booking.db`
+- `JWT_SECRET=...`
+- `CORS_ORIGIN=http://localhost:5173`
+
+Seed the database (also runs idempotently on server startup when `AUTO_SEED` is not `'false'`):
+```bash
+npm run seed
+```
+
+Start the backend API in development mode:
+```bash
+npm run dev
+```
+The API will be available at `http://localhost:4000` (health check: `GET http://localhost:4000/api/health`).
+
+### 2. Frontend Setup
+
+In a separate terminal:
+```bash
+cd frontend
+npm install
+cp .env.example .env
+npm run dev
+```
+Open `http://localhost:5173` in your browser. The Vite dev server proxies `/api/*` requests directly to `http://localhost:4000`.
+
+### Default Seeded Demo Accounts
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| **Admin** | `admin@eventbooking.local` | `Admin@123456` |
+| **Attendee** | `demo@eventbooking.local` | `Demo@123456` |
+
+---
+
+## Running Tests
+
+### Backend (Unit, Integration, Concurrency & Coverage)
+```bash
+cd backend
+npm run test:coverage
+npm run typecheck
+```
+
+### Frontend (Component & Page Tests)
+```bash
+cd frontend
+npm test
+npm run typecheck
+npm run build
+```
+
+See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete test breakdown (67/67 tests passing, 93.3% backend line coverage).
+
+---
+
+## REST API Reference
+
+| Method | Endpoint | Access | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/register` | Public | Register a new standard user (`role: 'user'`) |
+| `POST` | `/api/auth/login` | Public | Authenticate user and receive JWT |
+| `GET` | `/api/events` | Protected | List all upcoming events (`dateTime > now`) |
+| `GET` | `/api/events/search` | Protected | Filter by `name`, `venue`, `category`, `startDate`, `endDate`, `minPrice`, `maxPrice` |
+| `GET` | `/api/events/:id` | Protected | Get single event details |
+| `POST` | `/api/events` | Admin | Create a new event (enforces unique `eventCode`) |
+| `PUT` | `/api/events/:id` | Admin | Update event details |
+| `DELETE` | `/api/events/:id` | Admin | Delete an event |
+| `POST` | `/api/events/:id/add-seats` | Admin | Add seats (`{ "seats": 50 }`) to an event |
+| `POST` | `/api/events/:id/book` | Protected | Book tickets (`{ "tickets": 2 }`) atomically |
+| `GET` | `/api/bookings/me` | Protected | View the authenticated user's bookings |
+| `POST` | `/api/bookings/:id/cancel` | Protected (Owner) | Cancel a confirmed upcoming booking and restore seats |
+
+---
+
+## Screenshots
+
+> Note: Automated headless Chrome screenshot capture was unavailable in this environment because Chrome DevTools remote debugging was not active (`DevToolsActivePort` not present). You can inspect the running UI at `http://localhost:5173` after starting both servers above and save screenshots to `docs/screenshots/`.
+
+---
+
+## My AI Usage
+
+### AI Tools Used
+- **Antigravity (Gemini)**: Used as an engineering pair programmer and architect inside the IDE workspace throughout the assessment.
+
+### How AI Was Used
+1. **Architecture & Requirement Breakdown**: Used Antigravity to decompose the PDF specification into seven discrete modules (Foundation/DB, Auth, Events, Bookings/Concurrency, Seeding/Hardening, Frontend SPA, Documentation) and design clean SOLID boundaries (`repositories/interfaces.ts`, domain error hierarchy, Zod validation schemas).
+2. **Strict TDD Workflow (Red → Green → Refactor)**: Used Antigravity to author failing unit, integration, and race-condition tests *first* for each module (committed separately as Red commits), verify expected failures with Vitest, implement minimal passing code (Green), and refactor shared SQL row mappers (`src/repositories/mappers.ts`) cleanly.
+3. **Concurrency & Security Review**: Used Antigravity to design SQLite `BEGIN IMMEDIATE` transaction blocks and write parallel `Promise.all` Supertest race-condition tests validating zero overselling and zero double-cancellation seat inflation, as well as timing-equalized login checks and SQL `LIKE` wildcard escaping.
+4. **Frontend UI & Component Testing**: Used Antigravity to scaffold the React 19 + Tailwind CSS SPA and write React Testing Library specs covering disabled button states (sold-out / started events), search filtering, owner cancellation rules, and admin event management.
+
+### Reflection on AI Impact
+Using AI in a strict module-by-module TDD loop kept implementation focused and verifiable: writing tests before code prevented scope drift and immediately caught subtle integration issues (such as native addon Node ABI mismatches during sandboxed test execution and Express route ordering between `/api/events/search` and `/api/events/:id`). Every generated file, test output, and edge case was executed and verified locally before committing.
+
+Raw, unedited session transcripts are archived in [`prompts/`](prompts/).
+
