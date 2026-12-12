@@ -1,9 +1,12 @@
 import type {
+  AdminDashboardData,
   AuthResponse,
   BookingItem,
   CreateEventPayload,
   EventItem,
   EventSearchParams,
+  UpdateProfilePayload,
+  UserProfile,
 } from '../types';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || '/api';
@@ -172,4 +175,21 @@ export async function cancelBooking(
 export async function fetchPublicEvents(): Promise<EventItem[]> {
   const data = await request<{ events: EventItem[] }>('/public/events');
   return data.events;
+}
+
+export async function fetchProfileApi(): Promise<UserProfile> {
+  const data = await request<{ user: UserProfile }>('/auth/me');
+  return data.user;
+}
+
+export async function updateProfileApi(payload: UpdateProfilePayload): Promise<UserProfile> {
+  const data = await request<{ user: UserProfile }>('/auth/me', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  return data.user;
+}
+
+export async function fetchAdminDashboard(): Promise<AdminDashboardData> {
+  return request<AdminDashboardData>('/admin/dashboard');
 }

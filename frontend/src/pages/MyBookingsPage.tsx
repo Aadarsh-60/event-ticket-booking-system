@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Calendar, CheckCircle2, MapPin, Ticket, XCircle } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Calendar, CheckCircle2, Clock, MapPin, Ticket, XCircle } from 'lucide-react';
 import { cancelBooking, fetchMyBookings } from '../api/client';
 import type { BookingItem } from '../types';
+
+type BookingTab = 'all' | 'upcoming' | 'completed' | 'cancelled';
 
 export function MyBookingsPage() {
   const [bookings, setBookings] = useState<BookingItem[]>([]);
@@ -9,6 +11,7 @@ export function MyBookingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<BookingTab>('all');
 
   const loadBookings = useCallback(async () => {
     setLoading(true);
@@ -54,13 +57,89 @@ export function MyBookingsPage() {
 
   const now = new Date();
 
+  const counts = useMemo(() => {
+    const upcoming = bookings.filter(
+      (b) => b.status === 'confirmed' && new Date(b.event.dateTime) > now
+    ).length;
+    const completed = bookings.filter(
+      (b) => b.status === 'confirmed' && new Date(b.event.dateTime) <= now
+    ).length;
+    const cancelled = bookings.filter((b) => b.status === 'cancelled').length;
+    return {
+      all: bookings.length,
+      upcoming,
+      completed,
+      cancelled,
+    };
+  }, [bookings]);
+
+  const filteredBookings = useMemo(() => {
+    const currentNow = new Date();
+    switch (activeTab) {
+      case 'upcoming':
+        return bookings.filter(
+          (b) => b.status === 'confirmed' && new Date(b.event.dateTime) > currentNow
+        );
+      case 'completed':
+        return bookings.filter(
+          (b) => b.status === 'confirmed' && new Date(b.event.dateTime) <= currentNow
+        );
+      case 'cancelled':
+        return bookings.filter((b) => b.status === 'cancelled');
+      case 'all':
+      default:
+        return bookings;
+    }
+  }, [bookings, activeTab]);
+
+  const tabs: Array<{ id: BookingTab; label: string; count: number }> = [
+    { id: 'all', label: 'All Bookings', count: counts.all },
+    { id: 'upcoming', label: 'Upcoming', count: counts.upcoming },
+    { id: 'completed', label: 'Completed', count: counts.completed },
+    { id: 'cancelled', label: 'Cancelled', count: counts.cancelled },
+  ];
+
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-6">
         <h1 className="text-2xl font-extrabold text-slate-900 sm:text-3xl">My Bookings</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Track your confirmed tickets and cancel upcoming reservations before the event begins.
+          Track your upcoming, completed, and cancelled ticket reservations.
         </p>
+      </div>
+
+      {/* Status Tabs */}
+      <div
+        role="tablist"
+        aria-label="Booking status filter"
+        className="mb-6 flex flex-wrap gap-2 border-b border-slate-200 pb-4"
+      >
+        {tabs.map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+                isActive
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs ${
+                  isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {toast && (
@@ -85,19 +164,30 @@ export function MyBookingsPage() {
             <div key={n} className="h-32 animate-pulse rounded-2xl border border-slate-200 bg-white" />
           ))}
         </div>
-      ) : bookings.length === 0 ? (
+      ) : filteredBookings.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
           <Ticket className="mx-auto mb-3 h-10 w-10 text-slate-400" />
-          <h2 className="text-lg font-bold text-slate-800">No bookings yet</h2>
+          <h2 className="text-lg font-bold text-slate-800">
+            {bookings.length === 0 ? 'No bookings yet' : `No ${activeTab} bookings`}
+          </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Explore upcoming events on the dashboard to reserve your first tickets.
+            {bookings.length === 0
+              ? 'Explore upcoming events on the dashboard to reserve your first tickets.'
+              : 'Switch tabs above to view bookings in other statuses.'}
           </p>
         </div>
       ) : (
         <div className="space-y-4">
-          {bookings.map((booking) => {
+          {filteredBookings.map((booking) => {
             const eventDate = new Date(booking.event.dateTime);
-            const canCancel = booking.status === 'confirmed' && eventDate > now;
+            const isPast = eventDate <= now;
+            const canCancel = booking.status === 'confirmed' && !isPast;
+            const displayStatus =
+              booking.status === 'cancelled'
+                ? 'cancelled'
+                : isPast
+                  ? 'completed'
+                  : 'confirmed';
 
             return (
               <article
@@ -111,17 +201,21 @@ export function MyBookingsPage() {
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
-                        booking.status === 'confirmed'
+                        displayStatus === 'confirmed'
                           ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-rose-100 text-rose-800'
+                          : displayStatus === 'completed'
+                            ? 'bg-slate-100 text-slate-700'
+                            : 'bg-rose-100 text-rose-800'
                       }`}
                     >
-                      {booking.status === 'confirmed' ? (
+                      {displayStatus === 'confirmed' ? (
                         <CheckCircle2 className="h-3.5 w-3.5" />
+                      ) : displayStatus === 'completed' ? (
+                        <Clock className="h-3.5 w-3.5" />
                       ) : (
                         <XCircle className="h-3.5 w-3.5" />
                       )}
-                      {booking.status}
+                      {displayStatus}
                     </span>
                   </div>
 
@@ -172,4 +266,3 @@ export function MyBookingsPage() {
     </main>
   );
 }
-

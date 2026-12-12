@@ -16,6 +16,7 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => void;
+  updateUser?: (user: UserProfile) => void;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
@@ -64,8 +65,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  const updateUser = useCallback(
+    (nextUser: UserProfile) => {
+      const currentToken = getStoredToken() ?? token;
+      if (currentToken) {
+        setStoredSession(currentToken, JSON.stringify(nextUser));
+      }
+      setUser(nextUser);
+    },
+    [token]
+  );
+
   return (
-    <AuthContext.Provider value={{ user, token, isLoading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, token, isLoading, login, register, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );
@@ -78,4 +90,3 @@ export function useAuth(): AuthContextValue {
   }
   return ctx;
 }
-

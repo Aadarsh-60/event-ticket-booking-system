@@ -1,15 +1,43 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { CalendarDays, LogOut, Menu, ShieldCheck, Ticket, X } from 'lucide-react';
+import {
+  Bell,
+  CalendarDays,
+  ChevronDown,
+  LogOut,
+  Menu,
+  ShieldCheck,
+  Ticket,
+  User,
+  X,
+} from 'lucide-react';
+import { fetchMyBookings } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import type { BookingItem } from '../types';
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase();
+}
 
 export function Navbar() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [upcomingAlerts, setUpcomingAlerts] = useState<BookingItem[]>([]);
+
+  const profileRef = useRef<HTMLDivElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMobileMenuOpen(false);
+    setProfileMenuOpen(false);
+    setNotificationsOpen(false);
     if (location.hash) {
       const targetId = location.hash.slice(1);
       requestAnimationFrame(() => {
@@ -19,6 +47,44 @@ export function Navbar() {
       window.scrollTo(0, 0);
     }
   }, [location.pathname, location.hash]);
+
+  useEffect(() => {
+    function handleOutsideClick(e: MouseEvent) {
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotificationsOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
+    if (!user || user.role === 'admin') return;
+    let active = true;
+    fetchMyBookings()
+      .then((items) => {
+        if (!active) return;
+        const now = new Date();
+        const upcoming = items.filter(
+          (b) => b.status === 'confirmed' && new Date(b.event.dateTime) > now
+        );
+        setUpcomingAlerts(upcoming.slice(0, 4));
+      })
+      .catch(() => {
+        if (active) setUpcomingAlerts([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, location.pathname]);
+
+  // Admin SaaS Workspace renders its own collapsible sidebar and admin top bar
+  if (user?.role === 'admin' && location.pathname.startsWith('/admin')) {
+    return null;
+  }
 
   if (!user) {
     return (
@@ -95,7 +161,7 @@ export function Navbar() {
   }
 
   const navLinkClass = (path: string) =>
-    `rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+    `inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold transition-colors ${
       location.pathname === path
         ? 'bg-indigo-50 text-indigo-700'
         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -103,53 +169,174 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
         <div className="flex items-center gap-6">
-          <Link to="/" className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+          <Link to="/" className="flex items-center gap-2.5 text-lg font-extrabold text-slate-900">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm shadow-indigo-600/20">
               <Ticket className="h-5 w-5" />
             </span>
             <span>EventPass</span>
           </Link>
 
-          <nav className="flex items-center gap-1" aria-label="Main navigation">
-            <Link to="/" className={navLinkClass('/')}>
-              <span className="inline-flex items-center gap-1.5">
-                <CalendarDays className="h-4 w-4" />
-                Events
-              </span>
+          <nav className="hidden items-center gap-1.5 md:flex" aria-label="Main navigation">
+            <Link to={user.role === 'admin' ? '/events' : '/'} className={navLinkClass(user.role === 'admin' ? '/events' : '/')}>
+              <CalendarDays className="h-4 w-4" />
+              Explore Events
             </Link>
             <Link to="/bookings" className={navLinkClass('/bookings')}>
+              <Ticket className="h-4 w-4" />
               My Bookings
             </Link>
             {user.role === 'admin' && (
               <Link to="/admin" className={navLinkClass('/admin')}>
-                <span className="inline-flex items-center gap-1.5">
-                  <ShieldCheck className="h-4 w-4" />
-                  Admin Panel
-                </span>
+                <ShieldCheck className="h-4 w-4" />
+                Admin Dashboard
               </Link>
             )}
           </nav>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="hidden text-right sm:block">
-            <p className="text-sm font-semibold text-slate-800">{user.name}</p>
-            <p className="text-xs text-slate-500">
-              {user.role === 'admin' ? 'Administrator' : 'Attendee'}
-            </p>
+        <div className="flex items-center gap-2.5">
+          {/* Upcoming Reservations Bell */}
+          <div className="relative" ref={notifRef}>
+            <button
+              type="button"
+              aria-label="Notifications"
+              onClick={() => {
+                setNotificationsOpen((v) => !v);
+                setProfileMenuOpen(false);
+              }}
+              className="relative rounded-xl border border-slate-200 p-2 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Bell className="h-4 w-4" />
+              {upcomingAlerts.length > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white">
+                  {upcomingAlerts.length}
+                </span>
+              )}
+            </button>
+
+            {notificationsOpen && (
+              <div className="absolute right-0 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl">
+                <p className="px-2 pb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Upcoming Tickets
+                </p>
+                {upcomingAlerts.length === 0 ? (
+                  <p className="px-2 py-3 text-xs text-slate-500">
+                    No upcoming confirmed reservations yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-slate-100">
+                    {upcomingAlerts.map((b) => (
+                      <li key={b.id} className="px-2 py-2">
+                        <p className="truncate text-xs font-semibold text-slate-900">
+                          {b.event.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {b.tickets} {b.tickets === 1 ? 'ticket' : 'tickets'} •{' '}
+                          {new Date(b.event.dateTime).toLocaleDateString()}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={logout}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-          >
-            <LogOut className="h-4 w-4" />
-            <span className="hidden sm:inline">Sign Out</span>
-          </button>
+
+          {/* Profile Avatar Dropdown */}
+          <div className="relative" ref={profileRef}>
+            <button
+              type="button"
+              aria-label="Account menu"
+              aria-expanded={profileMenuOpen}
+              onClick={() => {
+                setProfileMenuOpen((v) => !v);
+                setNotificationsOpen(false);
+              }}
+              className="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white py-1.5 pr-2.5 pl-1.5 text-left transition-colors hover:bg-slate-50"
+            >
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-xs font-bold text-white">
+                {getInitials(user.name)}
+              </span>
+              <span className="hidden text-sm font-semibold text-slate-800 sm:block">
+                {user.name}
+              </span>
+              <ChevronDown className="h-4 w-4 text-slate-400" />
+            </button>
+
+            {profileMenuOpen && (
+              <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
+                <div className="border-b border-slate-100 px-3 py-2.5">
+                  <p className="truncate text-sm font-bold text-slate-900">{user.name}</p>
+                  <p className="truncate text-xs text-slate-500">{user.email}</p>
+                </div>
+
+                <div className="py-1.5">
+                  <Link
+                    to="/profile"
+                    onClick={() => setProfileMenuOpen(false)}
+                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    <User className="h-4 w-4 text-slate-500" />
+                    My Profile
+                  </Link>
+                  <Link
+                    to="/bookings"
+                    onClick={() => setProfileMenuOpen(false)}
+                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    <Ticket className="h-4 w-4 text-slate-500" />
+                    My Bookings
+                  </Link>
+                  {user.role === 'admin' && (
+                    <Link
+                      to="/admin"
+                      onClick={() => setProfileMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <ShieldCheck className="h-4 w-4 text-indigo-600" />
+                      Admin Dashboard
+                    </Link>
+                  )}
+                </div>
+
+                <div className="border-t border-slate-100 pt-1.5">
+                  <button
+                    type="button"
+                    onClick={logout}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Mobile Nav Strip */}
+      <nav
+        aria-label="Mobile navigation"
+        className="flex items-center gap-2 overflow-x-auto border-t border-slate-100 px-4 py-2 md:hidden"
+      >
+        <Link to={user.role === 'admin' ? '/events' : '/'} className={navLinkClass(user.role === 'admin' ? '/events' : '/')}>
+          Explore Events
+        </Link>
+        <Link to="/bookings" className={navLinkClass('/bookings')}>
+          My Bookings
+        </Link>
+        <Link to="/profile" className={navLinkClass('/profile')}>
+          Profile
+        </Link>
+        {user.role === 'admin' && (
+          <Link to="/admin" className={navLinkClass('/admin')}>
+            Admin
+          </Link>
+        )}
+      </nav>
     </header>
   );
 }
