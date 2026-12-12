@@ -1,6 +1,6 @@
 # EventPass — Event Ticket Booking System
 
-A full-stack **Event Ticket Booking System** built with **Node.js, TypeScript, Express, SQLite (`better-sqlite3`), React 19, Tailwind CSS, and Vitest**, developed module-by-module using strict **Test-Driven Development (Red → Green → Refactor)**.
+A full-stack **Event Ticket Booking System** built with **Node.js, TypeScript, Express, PostgreSQL 17 (`pg`), React 19, Tailwind CSS, and Vitest**, developed module-by-module using strict **Test-Driven Development (Red → Green → Refactor)**.
 
 ---
 
@@ -10,10 +10,10 @@ A full-stack **Event Ticket Booking System** built with **Node.js, TypeScript, E
 - **Authentication & RBAC (`JWT` + `bcryptjs`)**: User registration (`POST /api/auth/register`), login (`POST /api/auth/login`), role-based access control (`user` / `admin`), and privilege-escalation protection on public signup.
 - **Event Management**:
   - Admin-only creation (`POST /api/events`), update (`PUT /api/events/:id`), deletion (`DELETE /api/events/:id`), and seat replenishment (`POST /api/events/:id/add-seats`).
-  - Unique case-insensitive `eventCode` enforcement across creates and updates.
-  - Chronological upcoming events feed (`GET /api/events`) and multi-criteria search (`GET /api/events/search`) by `name`, `venue`, `category`, `startDate`–`endDate`, and `minPrice`–`maxPrice` with SQL `LIKE` wildcard escaping.
+  - Unique case-insensitive `eventCode` enforcement across creates and updates (`LOWER(event_code)` unique index).
+  - Chronological upcoming events feed (`GET /api/events`) and multi-criteria search (`GET /api/events/search`) by `name`, `venue`, `category`, `startDate`–`endDate`, and `minPrice`–`maxPrice` with PostgreSQL `ILIKE` and wildcard escaping.
 - **Bookings & Concurrency Safety**:
-  - Atomic ticket booking (`POST /api/events/:id/book`) and owner-only cancellation (`POST /api/bookings/:id/cancel`) wrapped in SQLite `BEGIN IMMEDIATE` transactions to prevent overselling and double-cancellation under concurrent requests.
+  - Atomic ticket booking (`POST /api/events/:id/book`) and owner-only cancellation (`POST /api/bookings/:id/cancel`) wrapped in PostgreSQL ACID transactions with `SELECT ... FOR UPDATE` row-level locking to prevent overselling and double-cancellation under concurrent requests.
   - Price snapshot (`totalPrice = ticketPrice * tickets` at booking time) stored on every booking record.
   - Strict validation: positive whole ticket counts, no past-event bookings or cancellations, and user-scoped booking history (`GET /api/bookings/me`).
 
@@ -29,20 +29,21 @@ A full-stack **Event Ticket Booking System** built with **Node.js, TypeScript, E
 
 ```text
 event-ticket-booking-system/
-├── backend/                  # Express + TypeScript + SQLite API
+├── docker-compose.yml        # PostgreSQL 17 container with persistent volume & healthcheck
+├── backend/                  # Express + TypeScript + PostgreSQL API
 │   ├── src/
-│   │   ├── config/           # Environment config validation
-│   │   ├── controllers/      # HTTP request/response handlers
-│   │   ├── db/               # SQLite DatabaseManager, migrations, seeder
+│   │   ├── config/           # Environment config validation (DATABASE_URL, JWT_SECRET)
+│   │   ├── controllers/      # Async HTTP request/response handlers
+│   │   ├── db/               # PostgreSQL DatabaseManager (pg.Pool), migrations, seeder
 │   │   ├── domain/           # Typed errors and domain entities
 │   │   ├── middleware/       # Auth (JWT/Admin), Zod validation, error handler
-│   │   ├── repositories/     # SQLite repositories & DIP interfaces
+│   │   ├── repositories/     # PostgreSQL repositories & DIP interfaces
 │   │   ├── routes/           # Express routers
-│   │   ├── services/         # Business logic layer
+│   │   ├── services/         # Async business logic layer
 │   │   ├── scripts/          # CLI seed script
 │   │   ├── app.ts            # Express app factory
 │   │   └── server.ts         # HTTP server entrypoint
-│   └── tests/                # Unit, integration, and concurrency tests
+│   └── tests/                # Unit, PostgreSQL integration, and concurrency tests
 ├── frontend/                 # Vite + React + TypeScript + Tailwind SPA
 │   ├── src/
 │   │   ├── api/              # Typed fetch API client
@@ -64,10 +65,19 @@ event-ticket-booking-system/
 ## Local Setup & Running Instructions
 
 ### Prerequisites
-- **Node.js** v20+ (tested on Node v22 LTS)
+- **Node.js** v20+ (tested on Node v22 & v24)
 - **npm** v10+
+- **Docker** (or a local PostgreSQL 15+ instance)
 
-### 1. Backend Setup
+### 1. Start PostgreSQL
+
+Start the included PostgreSQL 17 container (exposed on port `5433` by default to avoid conflicting with any local Postgres on `5432`):
+
+```bash
+docker compose up -d --wait
+```
+
+### 2. Backend Setup
 
 ```bash
 cd backend
@@ -75,13 +85,13 @@ npm install
 cp .env.example .env
 ```
 
-Review `backend/.env` (defaults work out of the box for local development):
+Review `backend/.env` (defaults connect directly to the Docker PostgreSQL container):
 - `PORT=4000`
-- `DATABASE_PATH=./data/event_booking.db`
-- `JWT_SECRET=...`
+- `DATABASE_URL=postgresql://postgres:postgres@localhost:5433/event_booking`
+- `JWT_SECRET=...` (replace with a 32+ character secret for production)
 - `CORS_ORIGIN=http://localhost:5173`
 
-Seed the database (also runs idempotently on server startup when `AUTO_SEED` is not `'false'`):
+Run the idempotent database seed (migrations & seed also run automatically on server boot when `AUTO_SEED` is not `'false'`):
 ```bash
 npm run seed
 ```
@@ -92,7 +102,7 @@ npm run dev
 ```
 The API will be available at `http://localhost:4000` (health check: `GET http://localhost:4000/api/health`).
 
-### 2. Frontend Setup
+### 3. Frontend Setup
 
 In a separate terminal:
 ```bash
@@ -113,12 +123,14 @@ Open `http://localhost:5173` in your browser. The Vite dev server proxies `/api/
 
 ## Running Tests
 
-### Backend (Unit, Integration, Concurrency & Coverage)
+### Backend (Unit, PostgreSQL Integration, Concurrency & Coverage)
+Ensure PostgreSQL is running (`docker compose up -d --wait`), then:
 ```bash
 cd backend
 npm run test:coverage
 npm run typecheck
 ```
+*(Optional: set `TEST_DATABASE_URL` if using a custom PostgreSQL connection string.)*
 
 ### Frontend (Component & Page Tests)
 ```bash
@@ -128,7 +140,7 @@ npm run typecheck
 npm run build
 ```
 
-See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete test breakdown (67/67 tests passing, 93.3% backend line coverage).
+See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete test breakdown (67/67 tests passing, 93.2% backend line coverage).
 
 ---
 
@@ -163,13 +175,12 @@ See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete test breakdown (
 - **Antigravity (Gemini)**: Used as an engineering pair programmer and architect inside the IDE workspace throughout the assessment.
 
 ### How AI Was Used
-1. **Architecture & Requirement Breakdown**: Used Antigravity to decompose the PDF specification into seven discrete modules (Foundation/DB, Auth, Events, Bookings/Concurrency, Seeding/Hardening, Frontend SPA, Documentation) and design clean SOLID boundaries (`repositories/interfaces.ts`, domain error hierarchy, Zod validation schemas).
-2. **Strict TDD Workflow (Red → Green → Refactor)**: Used Antigravity to author failing unit, integration, and race-condition tests *first* for each module (committed separately as Red commits), verify expected failures with Vitest, implement minimal passing code (Green), and refactor shared SQL row mappers (`src/repositories/mappers.ts`) cleanly.
-3. **Concurrency & Security Review**: Used Antigravity to design SQLite `BEGIN IMMEDIATE` transaction blocks and write parallel `Promise.all` Supertest race-condition tests validating zero overselling and zero double-cancellation seat inflation, as well as timing-equalized login checks and SQL `LIKE` wildcard escaping.
+1. **Architecture & Requirement Breakdown**: Used Antigravity to decompose the specification into clean SOLID layers (`repositories/interfaces.ts`, domain error hierarchy, Zod validation schemas) so swapping persistence from SQLite to PostgreSQL required zero changes to controllers, routes, or frontend.
+2. **Strict TDD Workflow (Red → Green → Refactor)**: Used Antigravity to author failing unit, integration, and race-condition tests *first* for each module (committed separately as Red commits), verify expected failures with Vitest, implement passing code (Green), and refactor shared row mappers cleanly.
+3. **PostgreSQL Migration & Concurrency Safety**: Used Antigravity to provision PostgreSQL 17 via Docker Compose, implement `pg.Pool` schema-isolated test provisioning (`test_<uuid>`), enforce `SELECT ... FOR UPDATE` row-level locking inside ACID transactions, and validate zero overselling/double-cancellation under parallel `Promise.all` requests.
 4. **Frontend UI & Component Testing**: Used Antigravity to scaffold the React 19 + Tailwind CSS SPA and write React Testing Library specs covering disabled button states (sold-out / started events), search filtering, owner cancellation rules, and admin event management.
 
 ### Reflection on AI Impact
-Using AI in a strict module-by-module TDD loop kept implementation focused and verifiable: writing tests before code prevented scope drift and immediately caught subtle integration issues (such as native addon Node ABI mismatches during sandboxed test execution and Express route ordering between `/api/events/search` and `/api/events/:id`). Every generated file, test output, and edge case was executed and verified locally before committing.
+Using AI in a strict module-by-module TDD loop kept implementation focused and verifiable: writing tests before code prevented scope drift and made the later migration from SQLite to PostgreSQL fast and safe because the decoupled repository interfaces and full integration suite immediately validated every behavioral invariant against real PostgreSQL 17. Every generated file, test output, and edge case was executed and verified locally before committing.
 
 Raw, unedited session transcripts are archived in [`prompts/`](prompts/).
-
