@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { UnauthorizedError } from '../domain/errors';
 import type { AuthService } from '../services/auth.service';
 
 export class AuthController {
@@ -17,6 +18,30 @@ export class AuthController {
     try {
       const result = await this.authService.login(req.body);
       res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public me = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError();
+      }
+      const user = await this.authService.getProfile(req.user.sub);
+      res.status(200).json({ user });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public updateMe = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError();
+      }
+      const user = await this.authService.updateProfile(req.user.sub, req.body);
+      res.status(200).json({ user });
     } catch (error) {
       next(error);
     }

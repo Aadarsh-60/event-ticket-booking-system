@@ -54,3 +54,75 @@ export interface AuthTokenPayload {
   email: string;
   role: UserRole;
 }
+
+export interface AdminSummary {
+  totalEvents: number;
+  upcomingEvents: number;
+  totalBookings: number;
+  confirmedBookings: number;
+  cancelledBookings: number;
+  bookedSeats: number;
+  bookingValue: number;
+  totalAttendees: number;
+}
+
+export interface CategoryDistributionItem {
+  category: string;
+  eventCount: number;
+  availableSeats: number;
+  bookedSeats: number;
+  bookingValue: number;
+}
+
+export interface BookingTrendItem {
+  date: string;
+  confirmedCount: number;
+  cancelledCount: number;
+  ticketsBooked: number;
+  bookingValue: number;
+}
+
+export interface EventBookingStatItem {
+  eventId: string;
+  bookedSeats: number;
+  bookingValue: number;
+}
+
+export interface AdminBookingRecord {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  eventId: string;
+  eventCode: string;
+  eventName: string;
+  eventVenue: string;
+  eventCategory: string;
+  eventDateTime: string;
+  tickets: number;
+  totalPrice: number;
+  status: BookingStatus;
+  bookedAt: string;
+  cancelledAt: string | null;
+}
+
+export interface AdminAttendeeRecord {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  createdAt: string;
+  confirmedBookings: number;
+  cancelledBookings: number;
+  totalTickets: number;
+  totalSpent: number;
+}
+
+export interface AdminDashboardData {
+  summary: AdminSummary;
+  categoryDistribution: CategoryDistributionItem[];
+  bookingTrends: BookingTrendItem[];
+  eventBookingStats: EventBookingStatItem[];
+  bookings: AdminBookingRecord[];
+  attendees: AdminAttendeeRecord[];
+}

@@ -1,7 +1,11 @@
 import type { DatabaseManager } from '../db/database';
 import { ConflictError } from '../domain/errors';
 import type { User } from '../domain/types';
-import type { CreateUserInput, IUserRepository } from './interfaces';
+import type {
+  CreateUserInput,
+  IUserRepository,
+  UpdateUserProfileInput,
+} from './interfaces';
 import { isPgUniqueViolation, mapUserRow, type UserRow } from './mappers';
 
 export class PostgresUserRepository implements IUserRepository {
@@ -41,6 +45,39 @@ export class PostgresUserRepository implements IUserRepository {
        FROM users
        WHERE id = $1`,
       [id]
+    );
+    return result.rows[0] ? mapUserRow(result.rows[0]) : null;
+  }
+
+  public async updateProfile(
+    id: string,
+    patch: UpdateUserProfileInput
+  ): Promise<User | null> {
+    const assignments: string[] = [];
+    const params: string[] = [];
+
+    if (patch.name !== undefined) {
+      params.push(patch.name.trim());
+      assignments.push(`name = $${params.length}`);
+    }
+    if (patch.passwordHash !== undefined) {
+      params.push(patch.passwordHash);
+      assignments.push(`password_hash = $${params.length}`);
+    }
+
+    if (assignments.length === 0) {
+      return this.findById(id);
+    }
+
+    params.push(id);
+    const idParam = `$${params.length}`;
+
+    const result = await this.dbManager.query<UserRow>(
+      `UPDATE users
+       SET ${assignments.join(', ')}
+       WHERE id = ${idParam}
+       RETURNING id, name, email, password_hash, role, created_at`,
+      params
     );
     return result.rows[0] ? mapUserRow(result.rows[0]) : null;
   }

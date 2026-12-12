@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt, { type SignOptions } from 'jsonwebtoken';
-import { ConflictError, UnauthorizedError } from '../domain/errors';
+import { ConflictError, NotFoundError, UnauthorizedError } from '../domain/errors';
 import type { AuthTokenPayload, PublicUser, User } from '../domain/types';
-import type { IUserRepository } from '../repositories/interfaces';
+import type { IUserRepository, UpdateUserProfileInput } from '../repositories/interfaces';
 
 export interface AuthServiceOptions {
   jwtSecret: string;
@@ -25,6 +25,12 @@ export interface LoginDto {
 export interface AuthResponse {
   user: PublicUser;
   token: string;
+}
+
+export interface UpdateProfileDto {
+  name?: string;
+  currentPassword?: string;
+  newPassword?: string;
 }
 
 // Pre-computed dummy bcrypt hash used to equalize login response timing when user email does not exist.
@@ -91,6 +97,43 @@ export class AuthService {
       user: toPublicUser(user),
       token,
     };
+  }
+
+  public async getProfile(userId: string): Promise<PublicUser> {
+    const user = await this.userRepository.findById(userId);
+    if (!user) {
+      throw new NotFoundError('User account not found');
+    }
+    return toPublicUser(user);
+  }
+
+  public async updateProfile(userId: string, dto: UpdateProfileDto): Promise<PublicUser> {
+    const user = await this.userRepository.findById(userId);
+    if (!user) {
+      throw new NotFoundError('User account not found');
+    }
+
+    const patch: UpdateUserProfileInput = {};
+    if (dto.name !== undefined) {
+      patch.name = dto.name.trim();
+    }
+
+    if (dto.newPassword !== undefined) {
+      if (!dto.currentPassword) {
+        throw new UnauthorizedError('Current password is required to change your password');
+      }
+      const isMatch = await bcrypt.compare(dto.currentPassword, user.passwordHash);
+      if (!isMatch) {
+        throw new UnauthorizedError('Current password is incorrect');
+      }
+      patch.passwordHash = await bcrypt.hash(dto.newPassword, this.saltRounds);
+    }
+
+    const updated = await this.userRepository.updateProfile(userId, patch);
+    if (!updated) {
+      throw new NotFoundError('User account not found');
+    }
+    return toPublicUser(updated);
   }
 
   public verifyToken(token: string): AuthTokenPayload {

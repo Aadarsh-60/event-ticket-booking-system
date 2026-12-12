@@ -1,4 +1,5 @@
 import type {
+  AdminDashboardData,
   BookingEntity,
   BookingWithEvent,
   EventEntity,
@@ -14,10 +15,16 @@ export interface CreateUserInput {
   role: UserRole;
 }
 
+export interface UpdateUserProfileInput {
+  name?: string;
+  passwordHash?: string;
+}
+
 export interface IUserRepository {
   create(input: CreateUserInput): Promise<User>;
   findByEmail(email: string): Promise<User | null>;
   findById(id: string): Promise<User | null>;
+  updateProfile(id: string, patch: UpdateUserProfileInput): Promise<User | null>;
 }
 
 export interface CreateEventInput {
@@ -76,4 +83,8 @@ export interface IBookingRepository {
     userId: string,
     nowIso: string
   ): Promise<BookingMutationResult>;
+}
+
+export interface IAdminRepository {
+  getDashboardData(nowIso: string): Promise<AdminDashboardData>;
 }
