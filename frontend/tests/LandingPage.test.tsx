@@ -89,10 +89,10 @@ describe('EventPass Public Landing Page', () => {
 
     // Hero marketing & embedded login form
     expect(screen.getByRole('heading', { name: /discover events\.\s*create memories\./i })).toBeInTheDocument();
-    expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/password/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /attendee/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /admin/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^attendee$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^admin$/i })).toBeInTheDocument();
 
     // Platform highlights
     expect(screen.getByText(/secure booking/i)).toBeInTheDocument();
@@ -156,6 +156,7 @@ describe('EventPass Public Landing Page', () => {
     mountLanding();
 
     // Submit empty contact form -> shows validation error
+    await waitFor(() => expect(fetchPublicEvents).toHaveBeenCalled());
     await user.click(screen.getByRole('button', { name: /send message/i }));
     await waitFor(() => {
       expect(screen.getByText(/please enter your name/i)).toBeInTheDocument();
@@ -181,10 +182,11 @@ describe('EventPass Public Landing Page', () => {
     vi.mocked(fetchPublicEvents).mockResolvedValue([]);
     mountLanding({ login: loginMock });
 
-    await user.click(screen.getByRole('button', { name: /attendee/i }));
+    await waitFor(() => expect(fetchPublicEvents).toHaveBeenCalled());
+    await user.click(screen.getByRole('button', { name: /^attendee$/i }));
     expect(screen.getByLabelText(/email address/i)).toHaveValue('demo@eventbooking.local');
 
-    await user.click(screen.getByRole('button', { name: /admin/i }));
+    await user.click(screen.getByRole('button', { name: /^admin$/i }));
     expect(screen.getByLabelText(/email address/i)).toHaveValue('admin@eventbooking.local');
 
     await user.click(screen.getByRole('button', { name: /sign in/i }));
