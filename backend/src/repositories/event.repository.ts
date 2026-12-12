@@ -1,4 +1,4 @@
-import type Database from 'better-sqlite3';
+import type { DatabaseManager } from '../db/database';
 import { ConflictError } from '../domain/errors';
 import type { EventEntity } from '../domain/types';
 import type {
@@ -9,7 +9,7 @@ import type {
 } from './interfaces';
 import {
   EVENT_SELECT_COLUMNS,
-  isSqliteUniqueError,
+  isPgUniqueViolation,
   mapEventRow,
   type EventRow,
 } from './mappers';
@@ -20,17 +20,16 @@ function escapeLikePattern(value: string): string {
 
 const EVENT_SELECT = `SELECT ${EVENT_SELECT_COLUMNS} FROM events`;
 
-export class SqliteEventRepository implements IEventRepository {
-  constructor(private readonly db: Database.Database) {}
+export class PostgresEventRepository implements IEventRepository {
+  constructor(private readonly dbManager: DatabaseManager) {}
 
-  public create(input: CreateEventInput): EventEntity {
+  public async create(input: CreateEventInput): Promise<EventEntity> {
     try {
-      this.db
-        .prepare(
-          `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
+      const result = await this.dbManager.query<EventRow>(
+        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING ${EVENT_SELECT_COLUMNS}`,
+        [
           input.id,
           input.eventCode,
           input.name,
@@ -38,97 +37,97 @@ export class SqliteEventRepository implements IEventRepository {
           input.category,
           input.dateTime,
           input.ticketPrice,
-          input.seatsAvailable
-        );
+          input.seatsAvailable,
+        ]
+      );
+      return mapEventRow(result.rows[0]);
     } catch (error: unknown) {
-      if (isSqliteUniqueError(error)) {
+      if (isPgUniqueViolation(error)) {
         throw new ConflictError(`Event code "${input.eventCode}" already exists`);
       }
       throw error;
     }
-
-    const created = this.findById(input.id);
-    if (!created) {
-      throw new Error('Failed to load newly created event');
-    }
-    return created;
   }
 
-  public findById(id: string): EventEntity | null {
-    const row = this.db.prepare(`${EVENT_SELECT} WHERE id = ?`).get(id) as EventRow | undefined;
-    return row ? mapEventRow(row) : null;
+  public async findById(id: string): Promise<EventEntity | null> {
+    const result = await this.dbManager.query<EventRow>(
+      `${EVENT_SELECT} WHERE id = $1`,
+      [id]
+    );
+    return result.rows[0] ? mapEventRow(result.rows[0]) : null;
   }
 
-  public findByCode(eventCode: string): EventEntity | null {
-    const row = this.db
-      .prepare(`${EVENT_SELECT} WHERE event_code = ?`)
-      .get(eventCode.trim()) as EventRow | undefined;
-    return row ? mapEventRow(row) : null;
+  public async findByCode(eventCode: string): Promise<EventEntity | null> {
+    const result = await this.dbManager.query<EventRow>(
+      `${EVENT_SELECT} WHERE LOWER(event_code) = LOWER($1)`,
+      [eventCode.trim()]
+    );
+    return result.rows[0] ? mapEventRow(result.rows[0]) : null;
   }
 
-  public findUpcoming(nowIso: string, includePast = false): EventEntity[] {
-    const sql = includePast
-      ? `${EVENT_SELECT} ORDER BY date_time ASC`
-      : `${EVENT_SELECT} WHERE date_time > ? ORDER BY date_time ASC`;
-    const rows = (
-      includePast ? this.db.prepare(sql).all() : this.db.prepare(sql).all(nowIso)
-    ) as EventRow[];
-    return rows.map(mapEventRow);
+  public async findUpcoming(nowIso: string, includePast = false): Promise<EventEntity[]> {
+    const result = includePast
+      ? await this.dbManager.query<EventRow>(`${EVENT_SELECT} ORDER BY date_time ASC`)
+      : await this.dbManager.query<EventRow>(
+          `${EVENT_SELECT} WHERE date_time > $1 ORDER BY date_time ASC`,
+          [nowIso]
+        );
+    return result.rows.map(mapEventRow);
   }
 
-  public search(filters: EventSearchFilters, nowIso: string): EventEntity[] {
+  public async search(filters: EventSearchFilters, nowIso: string): Promise<EventEntity[]> {
     const clauses: string[] = [];
     const params: Array<string | number> = [];
 
+    const addParam = (value: string | number): string => {
+      params.push(value);
+      return `$${params.length}`;
+    };
+
     if (!filters.includePast) {
-      clauses.push('date_time > ?');
-      params.push(nowIso);
+      clauses.push(`date_time > ${addParam(nowIso)}`);
     }
 
     if (filters.name) {
-      clauses.push(`LOWER(name) LIKE ? ESCAPE '\\'`);
-      params.push(`%${escapeLikePattern(filters.name.toLowerCase())}%`);
+      const p = addParam(`%${escapeLikePattern(filters.name)}%`);
+      clauses.push(`name ILIKE ${p} ESCAPE '\\'`);
     }
 
     if (filters.venue) {
-      clauses.push(`LOWER(venue) LIKE ? ESCAPE '\\'`);
-      params.push(`%${escapeLikePattern(filters.venue.toLowerCase())}%`);
+      const p = addParam(`%${escapeLikePattern(filters.venue)}%`);
+      clauses.push(`venue ILIKE ${p} ESCAPE '\\'`);
     }
 
     if (filters.category) {
-      clauses.push('LOWER(category) = LOWER(?)');
-      params.push(filters.category);
+      clauses.push(`LOWER(category) = LOWER(${addParam(filters.category)})`);
     }
 
     if (filters.startDate) {
-      clauses.push('date_time >= ?');
-      params.push(filters.startDate);
+      clauses.push(`date_time >= ${addParam(filters.startDate)}`);
     }
 
     if (filters.endDate) {
-      clauses.push('date_time <= ?');
-      params.push(filters.endDate);
+      clauses.push(`date_time <= ${addParam(filters.endDate)}`);
     }
 
     if (filters.minPrice !== undefined) {
-      clauses.push('ticket_price >= ?');
-      params.push(filters.minPrice);
+      clauses.push(`ticket_price >= ${addParam(filters.minPrice)}`);
     }
 
     if (filters.maxPrice !== undefined) {
-      clauses.push('ticket_price <= ?');
-      params.push(filters.maxPrice);
+      clauses.push(`ticket_price <= ${addParam(filters.maxPrice)}`);
     }
 
     const whereClause = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    const rows = this.db
-      .prepare(`${EVENT_SELECT} ${whereClause} ORDER BY date_time ASC`)
-      .all(...params) as EventRow[];
+    const result = await this.dbManager.query<EventRow>(
+      `${EVENT_SELECT} ${whereClause} ORDER BY date_time ASC`,
+      params
+    );
 
-    return rows.map(mapEventRow);
+    return result.rows.map(mapEventRow);
   }
 
-  public update(id: string, patch: UpdateEventInput): EventEntity | null {
+  public async update(id: string, patch: UpdateEventInput): Promise<EventEntity | null> {
     const columnMap: Array<[keyof UpdateEventInput, string]> = [
       ['eventCode', 'event_code'],
       ['name', 'name'],
@@ -145,8 +144,8 @@ export class SqliteEventRepository implements IEventRepository {
     for (const [key, column] of columnMap) {
       const value = patch[key];
       if (value !== undefined) {
-        assignments.push(`${column} = ?`);
         params.push(value);
+        assignments.push(`${column} = $${params.length}`);
       }
     }
 
@@ -154,28 +153,29 @@ export class SqliteEventRepository implements IEventRepository {
       return this.findById(id);
     }
 
-    assignments.push(`updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`);
+    assignments.push('updated_at = NOW()');
     params.push(id);
+    const idParam = `$${params.length}`;
 
     try {
-      const result = this.db
-        .prepare(`UPDATE events SET ${assignments.join(', ')} WHERE id = ?`)
-        .run(...params);
-      if (result.changes === 0) {
-        return null;
-      }
+      const result = await this.dbManager.query<EventRow>(
+        `UPDATE events
+         SET ${assignments.join(', ')}
+         WHERE id = ${idParam}
+         RETURNING ${EVENT_SELECT_COLUMNS}`,
+        params
+      );
+      return result.rows[0] ? mapEventRow(result.rows[0]) : null;
     } catch (error: unknown) {
-      if (isSqliteUniqueError(error)) {
+      if (isPgUniqueViolation(error)) {
         throw new ConflictError(`Event code "${patch.eventCode}" already exists`);
       }
       throw error;
     }
-
-    return this.findById(id);
   }
 
-  public delete(id: string): boolean {
-    const result = this.db.prepare(`DELETE FROM events WHERE id = ?`).run(id);
-    return result.changes > 0;
+  public async delete(id: string): Promise<boolean> {
+    const result = await this.dbManager.query(`DELETE FROM events WHERE id = $1`, [id]);
+    return (result.rowCount ?? 0) > 0;
   }
 }

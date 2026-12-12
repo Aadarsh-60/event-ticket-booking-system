@@ -15,6 +15,7 @@ import {
   EVENT_SELECT_COLUMNS,
   mapBookingRow,
   mapEventRow,
+  toIso,
   type BookingRow,
   type EventRow,
 } from './mappers';
@@ -24,134 +25,115 @@ interface BookingWithEventRow extends BookingRow {
   event_name: string;
   event_venue: string;
   event_category: string;
-  event_date_time: string;
-  event_ticket_price: number;
+  event_date_time: Date | string;
+  event_ticket_price: number | string;
 }
 
-export class SqliteBookingRepository implements IBookingRepository {
+export class PostgresBookingRepository implements IBookingRepository {
   constructor(private readonly dbManager: DatabaseManager) {}
 
-  public bookTicketsAtomic(input: BookTicketsInput): BookingMutationResult {
-    return this.dbManager.runInTransaction(() => {
-      const db = this.dbManager.db;
+  public async bookTicketsAtomic(input: BookTicketsInput): Promise<BookingMutationResult> {
+    return this.dbManager.runInTransaction(async (client) => {
+      // Acquire row-level lock on the event to serialize concurrent seat reservations.
+      const eventQuery = await client.query<EventRow>(
+        `SELECT ${EVENT_SELECT_COLUMNS}
+         FROM events
+         WHERE id = $1
+         FOR UPDATE`,
+        [input.eventId]
+      );
 
-      const eventRow = db
-        .prepare(
-          `SELECT ${EVENT_SELECT_COLUMNS}
-           FROM events
-           WHERE id = ?`
-        )
-        .get(input.eventId) as EventRow | undefined;
-
+      const eventRow = eventQuery.rows[0];
       if (!eventRow) {
         throw new NotFoundError('Event not found');
       }
 
-      if (eventRow.date_time <= input.nowIso) {
+      if (toIso(eventRow.date_time) <= input.nowIso) {
         throw new ValidationError('Past or already-started events cannot be booked');
       }
 
-      if (eventRow.seats_available < input.tickets) {
+      const seatsAvailable = Number(eventRow.seats_available);
+      if (seatsAvailable < input.tickets) {
         throw new ConflictError(
-          `Insufficient seats available: requested ${input.tickets}, available ${eventRow.seats_available}`
+          `Insufficient seats available: requested ${input.tickets}, available ${seatsAvailable}`
         );
       }
 
-      const updateResult = db
-        .prepare(
-          `UPDATE events
-           SET seats_available = seats_available - ?, updated_at = ?
-           WHERE id = ? AND seats_available >= ?`
-        )
-        .run(input.tickets, input.nowIso, input.eventId, input.tickets);
+      const updatedEventQuery = await client.query<EventRow>(
+        `UPDATE events
+         SET seats_available = seats_available - $1, updated_at = $2
+         WHERE id = $3 AND seats_available >= $1
+         RETURNING ${EVENT_SELECT_COLUMNS}`,
+        [input.tickets, input.nowIso, input.eventId]
+      );
 
-      if (updateResult.changes !== 1) {
+      if (updatedEventQuery.rows.length !== 1) {
         throw new ConflictError('Insufficient seats available for this event');
       }
 
-      const totalPrice = Number((eventRow.ticket_price * input.tickets).toFixed(2));
+      const totalPrice = Number((Number(eventRow.ticket_price) * input.tickets).toFixed(2));
 
-      db.prepare(
+      const bookingQuery = await client.query<BookingRow>(
         `INSERT INTO bookings (id, user_id, event_id, tickets, total_price, status, booked_at, cancelled_at)
-         VALUES (?, ?, ?, ?, ?, 'confirmed', ?, NULL)`
-      ).run(input.bookingId, input.userId, input.eventId, input.tickets, totalPrice, input.nowIso);
-
-      const bookingRow = db
-        .prepare(
-          `SELECT id, user_id, event_id, tickets, total_price, status, booked_at, cancelled_at
-           FROM bookings
-           WHERE id = ?`
-        )
-        .get(input.bookingId) as BookingRow;
-
-      const updatedEventRow = db
-        .prepare(
-          `SELECT ${EVENT_SELECT_COLUMNS}
-           FROM events
-           WHERE id = ?`
-        )
-        .get(input.eventId) as EventRow;
+         VALUES ($1, $2, $3, $4, $5, 'confirmed', $6, NULL)
+         RETURNING id, user_id, event_id, tickets, total_price, status, booked_at, cancelled_at`,
+        [input.bookingId, input.userId, input.eventId, input.tickets, totalPrice, input.nowIso]
+      );
 
       return {
-        booking: mapBookingRow(bookingRow),
-        updatedEvent: mapEventRow(updatedEventRow),
+        booking: mapBookingRow(bookingQuery.rows[0]),
+        updatedEvent: mapEventRow(updatedEventQuery.rows[0]),
       };
     });
   }
 
-  public addSeatsAtomic(eventId: string, seats: number, nowIso: string): EventEntity {
-    return this.dbManager.runInTransaction(() => {
-      const db = this.dbManager.db;
-      const result = db
-        .prepare(
-          `UPDATE events
-           SET seats_available = seats_available + ?, updated_at = ?
-           WHERE id = ?`
-        )
-        .run(seats, nowIso, eventId);
+  public async addSeatsAtomic(
+    eventId: string,
+    seats: number,
+    nowIso: string
+  ): Promise<EventEntity> {
+    return this.dbManager.runInTransaction(async (client) => {
+      const result = await client.query<EventRow>(
+        `UPDATE events
+         SET seats_available = seats_available + $1, updated_at = $2
+         WHERE id = $3
+         RETURNING ${EVENT_SELECT_COLUMNS}`,
+        [seats, nowIso, eventId]
+      );
 
-      if (result.changes === 0) {
+      if (result.rows.length === 0) {
         throw new NotFoundError('Event not found');
       }
 
-      const updatedRow = db
-        .prepare(
-          `SELECT ${EVENT_SELECT_COLUMNS}
-           FROM events
-           WHERE id = ?`
-        )
-        .get(eventId) as EventRow;
-
-      return mapEventRow(updatedRow);
+      return mapEventRow(result.rows[0]);
     });
   }
 
-  public findByUserId(userId: string): BookingWithEvent[] {
-    const rows = this.dbManager.db
-      .prepare(
-        `SELECT
-           b.id,
-           b.user_id,
-           b.event_id,
-           b.tickets,
-           b.total_price,
-           b.status,
-           b.booked_at,
-           b.cancelled_at,
-           e.event_code AS event_code,
-           e.name AS event_name,
-           e.venue AS event_venue,
-           e.category AS event_category,
-           e.date_time AS event_date_time,
-           e.ticket_price AS event_ticket_price
-         FROM bookings b
-         INNER JOIN events e ON e.id = b.event_id
-         WHERE b.user_id = ?
-         ORDER BY b.booked_at DESC`
-      )
-      .all(userId) as BookingWithEventRow[];
+  public async findByUserId(userId: string): Promise<BookingWithEvent[]> {
+    const result = await this.dbManager.query<BookingWithEventRow>(
+      `SELECT
+         b.id,
+         b.user_id,
+         b.event_id,
+         b.tickets,
+         b.total_price,
+         b.status,
+         b.booked_at,
+         b.cancelled_at,
+         e.event_code AS event_code,
+         e.name AS event_name,
+         e.venue AS event_venue,
+         e.category AS event_category,
+         e.date_time AS event_date_time,
+         e.ticket_price AS event_ticket_price
+       FROM bookings b
+       INNER JOIN events e ON e.id = b.event_id
+       WHERE b.user_id = $1
+       ORDER BY b.booked_at DESC`,
+      [userId]
+    );
 
-    return rows.map((row) => ({
+    return result.rows.map((row) => ({
       ...mapBookingRow(row),
       event: {
         id: row.event_id,
@@ -159,28 +141,28 @@ export class SqliteBookingRepository implements IBookingRepository {
         name: row.event_name,
         venue: row.event_venue,
         category: row.event_category,
-        dateTime: row.event_date_time,
-        ticketPrice: row.event_ticket_price,
+        dateTime: toIso(row.event_date_time),
+        ticketPrice: Number(row.event_ticket_price),
       },
     }));
   }
 
-  public cancelBookingAtomic(
+  public async cancelBookingAtomic(
     bookingId: string,
     userId: string,
     nowIso: string
-  ): BookingMutationResult {
-    return this.dbManager.runInTransaction(() => {
-      const db = this.dbManager.db;
+  ): Promise<BookingMutationResult> {
+    return this.dbManager.runInTransaction(async (client) => {
+      // Lock the booking row first to serialize concurrent cancel requests on the same booking.
+      const bookingQuery = await client.query<BookingRow>(
+        `SELECT id, user_id, event_id, tickets, total_price, status, booked_at, cancelled_at
+         FROM bookings
+         WHERE id = $1
+         FOR UPDATE`,
+        [bookingId]
+      );
 
-      const bookingRow = db
-        .prepare(
-          `SELECT id, user_id, event_id, tickets, total_price, status, booked_at, cancelled_at
-           FROM bookings
-           WHERE id = ?`
-        )
-        .get(bookingId) as BookingRow | undefined;
-
+      const bookingRow = bookingQuery.rows[0];
       if (!bookingRow) {
         throw new NotFoundError('Booking not found');
       }
@@ -193,59 +175,46 @@ export class SqliteBookingRepository implements IBookingRepository {
         throw new ConflictError('Booking has already been cancelled');
       }
 
-      const eventRow = db
-        .prepare(
-          `SELECT ${EVENT_SELECT_COLUMNS}
-           FROM events
-           WHERE id = ?`
-        )
-        .get(bookingRow.event_id) as EventRow | undefined;
+      const eventQuery = await client.query<EventRow>(
+        `SELECT ${EVENT_SELECT_COLUMNS}
+         FROM events
+         WHERE id = $1
+         FOR UPDATE`,
+        [bookingRow.event_id]
+      );
 
+      const eventRow = eventQuery.rows[0];
       if (!eventRow) {
         throw new NotFoundError('Associated event not found');
       }
 
-      if (eventRow.date_time <= nowIso) {
+      if (toIso(eventRow.date_time) <= nowIso) {
         throw new ValidationError('Cannot cancel a booking after the event has started');
       }
 
-      const cancelUpdate = db
-        .prepare(
-          `UPDATE bookings
-           SET status = 'cancelled', cancelled_at = ?
-           WHERE id = ? AND status = 'confirmed'`
-        )
-        .run(nowIso, bookingId);
+      const updatedBookingQuery = await client.query<BookingRow>(
+        `UPDATE bookings
+         SET status = 'cancelled', cancelled_at = $1
+         WHERE id = $2 AND status = 'confirmed'
+         RETURNING id, user_id, event_id, tickets, total_price, status, booked_at, cancelled_at`,
+        [nowIso, bookingId]
+      );
 
-      if (cancelUpdate.changes !== 1) {
+      if (updatedBookingQuery.rows.length !== 1) {
         throw new ConflictError('Booking has already been cancelled');
       }
 
-      db.prepare(
+      const updatedEventQuery = await client.query<EventRow>(
         `UPDATE events
-         SET seats_available = seats_available + ?, updated_at = ?
-         WHERE id = ?`
-      ).run(bookingRow.tickets, nowIso, bookingRow.event_id);
-
-      const updatedBookingRow = db
-        .prepare(
-          `SELECT id, user_id, event_id, tickets, total_price, status, booked_at, cancelled_at
-           FROM bookings
-           WHERE id = ?`
-        )
-        .get(bookingId) as BookingRow;
-
-      const updatedEventRow = db
-        .prepare(
-          `SELECT ${EVENT_SELECT_COLUMNS}
-           FROM events
-           WHERE id = ?`
-        )
-        .get(bookingRow.event_id) as EventRow;
+         SET seats_available = seats_available + $1, updated_at = $2
+         WHERE id = $3
+         RETURNING ${EVENT_SELECT_COLUMNS}`,
+        [bookingRow.tickets, nowIso, bookingRow.event_id]
+      );
 
       return {
-        booking: mapBookingRow(updatedBookingRow),
-        updatedEvent: mapEventRow(updatedEventRow),
+        booking: mapBookingRow(updatedBookingQuery.rows[0]),
+        updatedEvent: mapEventRow(updatedEventQuery.rows[0]),
       };
     });
   }

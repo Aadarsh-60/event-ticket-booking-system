@@ -52,7 +52,7 @@ export class AuthService {
 
   public async register(dto: RegisterDto): Promise<AuthResponse> {
     const normalizedEmail = dto.email.trim().toLowerCase();
-    const existing = this.userRepository.findByEmail(normalizedEmail);
+    const existing = await this.userRepository.findByEmail(normalizedEmail);
     if (existing) {
       throw new ConflictError('An account with this email already exists');
     }
@@ -60,7 +60,7 @@ export class AuthService {
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);
 
     // Public registration always assigns standard 'user' role to prevent privilege escalation.
-    const created = this.userRepository.create({
+    const created = await this.userRepository.create({
       id: crypto.randomUUID(),
       name: dto.name.trim(),
       email: normalizedEmail,
@@ -77,7 +77,7 @@ export class AuthService {
 
   public async login(dto: LoginDto): Promise<AuthResponse> {
     const normalizedEmail = dto.email.trim().toLowerCase();
-    const user = this.userRepository.findByEmail(normalizedEmail);
+    const user = await this.userRepository.findByEmail(normalizedEmail);
 
     const hashToCompare = user ? user.passwordHash : DUMMY_PASSWORD_HASH;
     const isMatch = await bcrypt.compare(dto.password, hashToCompare);

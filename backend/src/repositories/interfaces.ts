@@ -15,9 +15,9 @@ export interface CreateUserInput {
 }
 
 export interface IUserRepository {
-  create(input: CreateUserInput): User;
-  findByEmail(email: string): User | null;
-  findById(id: string): User | null;
+  create(input: CreateUserInput): Promise<User>;
+  findByEmail(email: string): Promise<User | null>;
+  findById(id: string): Promise<User | null>;
 }
 
 export interface CreateEventInput {
@@ -45,13 +45,13 @@ export interface EventSearchFilters {
 }
 
 export interface IEventRepository {
-  create(input: CreateEventInput): EventEntity;
-  findById(id: string): EventEntity | null;
-  findByCode(eventCode: string): EventEntity | null;
-  findUpcoming(nowIso: string, includePast?: boolean): EventEntity[];
-  search(filters: EventSearchFilters, nowIso: string): EventEntity[];
-  update(id: string, patch: UpdateEventInput): EventEntity | null;
-  delete(id: string): boolean;
+  create(input: CreateEventInput): Promise<EventEntity>;
+  findById(id: string): Promise<EventEntity | null>;
+  findByCode(eventCode: string): Promise<EventEntity | null>;
+  findUpcoming(nowIso: string, includePast?: boolean): Promise<EventEntity[]>;
+  search(filters: EventSearchFilters, nowIso: string): Promise<EventEntity[]>;
+  update(id: string, patch: UpdateEventInput): Promise<EventEntity | null>;
+  delete(id: string): Promise<boolean>;
 }
 
 export interface BookTicketsInput {
@@ -68,8 +68,12 @@ export interface BookingMutationResult {
 }
 
 export interface IBookingRepository {
-  bookTicketsAtomic(input: BookTicketsInput): BookingMutationResult;
-  addSeatsAtomic(eventId: string, seats: number, nowIso: string): EventEntity;
-  findByUserId(userId: string): BookingWithEvent[];
-  cancelBookingAtomic(bookingId: string, userId: string, nowIso: string): BookingMutationResult;
+  bookTicketsAtomic(input: BookTicketsInput): Promise<BookingMutationResult>;
+  addSeatsAtomic(eventId: string, seats: number, nowIso: string): Promise<EventEntity>;
+  findByUserId(userId: string): Promise<BookingWithEvent[]>;
+  cancelBookingAtomic(
+    bookingId: string,
+    userId: string,
+    nowIso: string
+  ): Promise<BookingMutationResult>;
 }

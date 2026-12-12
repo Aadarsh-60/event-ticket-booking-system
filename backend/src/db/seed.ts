@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import type { DatabaseManager } from './database';
-import { SqliteEventRepository } from '../repositories/event.repository';
-import { SqliteUserRepository } from '../repositories/user.repository';
+import { PostgresEventRepository } from '../repositories/event.repository';
+import { PostgresUserRepository } from '../repositories/user.repository';
 
 export interface SeedOptions {
   adminName?: string;
@@ -31,8 +31,8 @@ export async function seedDatabase(
   dbManager: DatabaseManager,
   options: SeedOptions = {}
 ): Promise<SeedResult> {
-  const userRepo = new SqliteUserRepository(dbManager.db);
-  const eventRepo = new SqliteEventRepository(dbManager.db);
+  const userRepo = new PostgresUserRepository(dbManager);
+  const eventRepo = new PostgresEventRepository(dbManager);
 
   const saltRounds = options.saltRounds ?? 10;
   const adminEmail = (options.adminEmail ?? process.env.ADMIN_EMAIL ?? 'admin@eventbooking.local')
@@ -42,9 +42,9 @@ export async function seedDatabase(
   const adminPassword = options.adminPassword ?? process.env.ADMIN_PASSWORD ?? 'Admin@123456';
 
   let adminCreated = false;
-  if (!userRepo.findByEmail(adminEmail)) {
+  if (!(await userRepo.findByEmail(adminEmail))) {
     const passwordHash = await bcrypt.hash(adminPassword, saltRounds);
-    userRepo.create({
+    await userRepo.create({
       id: crypto.randomUUID(),
       name: adminName,
       email: adminEmail,
@@ -56,9 +56,9 @@ export async function seedDatabase(
 
   let demoUserCreated = false;
   const demoEmail = 'demo@eventbooking.local';
-  if (!userRepo.findByEmail(demoEmail)) {
+  if (!(await userRepo.findByEmail(demoEmail))) {
     const demoHash = await bcrypt.hash('Demo@123456', saltRounds);
-    userRepo.create({
+    await userRepo.create({
       id: crypto.randomUUID(),
       name: 'Demo Attendee',
       email: demoEmail,
@@ -69,9 +69,10 @@ export async function seedDatabase(
   }
 
   let eventsCreated = 0;
-  const existingEventsCount = (
-    dbManager.db.prepare('SELECT COUNT(*) as count FROM events').get() as { count: number }
-  ).count;
+  const countRes = await dbManager.query<{ count: string }>(
+    'SELECT COUNT(*) as count FROM events'
+  );
+  const existingEventsCount = Number(countRes.rows[0].count);
 
   if (existingEventsCount === 0) {
     const sampleEvents = [
@@ -123,7 +124,7 @@ export async function seedDatabase(
     ];
 
     for (const evt of sampleEvents) {
-      eventRepo.create({
+      await eventRepo.create({
         id: crypto.randomUUID(),
         ...evt,
       });

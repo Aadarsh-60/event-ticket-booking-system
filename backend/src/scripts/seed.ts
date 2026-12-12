@@ -6,14 +6,14 @@ import { seedDatabase } from '../db/seed';
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const dbManager = new DatabaseManager(config.databasePath);
+  const dbManager = new DatabaseManager(config.databaseUrl);
 
   try {
-    runMigrations(dbManager.db);
+    await runMigrations(dbManager);
     const result = await seedDatabase(dbManager);
-    console.log('Database seed completed:', result);
+    console.log('PostgreSQL database seed completed:', result);
   } finally {
-    dbManager.close();
+    await dbManager.close();
   }
 }
 

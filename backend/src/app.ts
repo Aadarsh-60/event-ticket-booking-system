@@ -9,9 +9,9 @@ import type { DatabaseManager } from './db/database';
 import { NotFoundError } from './domain/errors';
 import { createAuthMiddleware } from './middleware/auth.middleware';
 import { errorHandler } from './middleware/error.middleware';
-import { SqliteBookingRepository } from './repositories/booking.repository';
-import { SqliteEventRepository } from './repositories/event.repository';
-import { SqliteUserRepository } from './repositories/user.repository';
+import { PostgresBookingRepository } from './repositories/booking.repository';
+import { PostgresEventRepository } from './repositories/event.repository';
+import { PostgresUserRepository } from './repositories/user.repository';
 import { createAuthRouter } from './routes/auth.routes';
 import { createBookingRouter, createEventBookingRouter } from './routes/booking.routes';
 import { createEventRouter } from './routes/event.routes';
@@ -42,9 +42,9 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
   });
 
   // Repositories
-  const userRepository = new SqliteUserRepository(dbManager.db);
-  const eventRepository = new SqliteEventRepository(dbManager.db);
-  const bookingRepository = new SqliteBookingRepository(dbManager);
+  const userRepository = new PostgresUserRepository(dbManager);
+  const eventRepository = new PostgresEventRepository(dbManager);
+  const bookingRepository = new PostgresBookingRepository(dbManager);
 
   // Services
   const authService = new AuthService(userRepository, {

@@ -7,9 +7,9 @@ import { seedDatabase } from './db/seed';
 
 async function bootstrap(): Promise<void> {
   const config = loadConfig();
-  const dbManager = new DatabaseManager(config.databasePath);
+  const dbManager = new DatabaseManager(config.databaseUrl);
 
-  runMigrations(dbManager.db);
+  await runMigrations(dbManager);
 
   if (process.env.AUTO_SEED !== 'false') {
     await seedDatabase(dbManager);
@@ -22,8 +22,8 @@ async function bootstrap(): Promise<void> {
 
   const shutdown = (signal: string): void => {
     console.log(`Received ${signal}, shutting down gracefully...`);
-    server.close(() => {
-      dbManager.close();
+    server.close(async () => {
+      await dbManager.close();
       process.exit(0);
     });
   };

@@ -37,9 +37,9 @@ function normalizeIsoTimestamp(raw: string, bound?: 'start' | 'end'): string {
 export class EventService {
   constructor(private readonly eventRepository: IEventRepository) {}
 
-  public createEvent(dto: CreateEventDto): EventEntity {
+  public async createEvent(dto: CreateEventDto): Promise<EventEntity> {
     const normalizedCode = dto.eventCode.trim().toUpperCase();
-    const existing = this.eventRepository.findByCode(normalizedCode);
+    const existing = await this.eventRepository.findByCode(normalizedCode);
     if (existing) {
       throw new ConflictError(`Event code "${normalizedCode}" already exists`);
     }
@@ -56,19 +56,19 @@ export class EventService {
     });
   }
 
-  public getUpcomingEvents(includePast = false): EventEntity[] {
+  public async getUpcomingEvents(includePast = false): Promise<EventEntity[]> {
     return this.eventRepository.findUpcoming(new Date().toISOString(), includePast);
   }
 
-  public getEventById(id: string): EventEntity {
-    const event = this.eventRepository.findById(id);
+  public async getEventById(id: string): Promise<EventEntity> {
+    const event = await this.eventRepository.findById(id);
     if (!event) {
       throw new NotFoundError('Event not found');
     }
     return event;
   }
 
-  public searchEvents(filters: EventSearchFilters): EventEntity[] {
+  public async searchEvents(filters: EventSearchFilters): Promise<EventEntity[]> {
     const normalized: EventSearchFilters = {
       name: filters.name?.trim() || undefined,
       venue: filters.venue?.trim() || undefined,
@@ -95,8 +95,8 @@ export class EventService {
     return this.eventRepository.search(normalized, new Date().toISOString());
   }
 
-  public updateEvent(id: string, dto: UpdateEventDto): EventEntity {
-    const existing = this.eventRepository.findById(id);
+  public async updateEvent(id: string, dto: UpdateEventDto): Promise<EventEntity> {
+    const existing = await this.eventRepository.findById(id);
     if (!existing) {
       throw new NotFoundError('Event not found');
     }
@@ -105,7 +105,7 @@ export class EventService {
 
     if (dto.eventCode !== undefined) {
       const normalizedCode = dto.eventCode.trim().toUpperCase();
-      const ownerOfCode = this.eventRepository.findByCode(normalizedCode);
+      const ownerOfCode = await this.eventRepository.findByCode(normalizedCode);
       if (ownerOfCode && ownerOfCode.id !== id) {
         throw new ConflictError(`Event code "${normalizedCode}" already exists`);
       }
@@ -119,15 +119,15 @@ export class EventService {
     if (dto.ticketPrice !== undefined) patch.ticketPrice = Number(dto.ticketPrice.toFixed(2));
     if (dto.seatsAvailable !== undefined) patch.seatsAvailable = dto.seatsAvailable;
 
-    const updated = this.eventRepository.update(id, patch);
+    const updated = await this.eventRepository.update(id, patch);
     if (!updated) {
       throw new NotFoundError('Event not found');
     }
     return updated;
   }
 
-  public deleteEvent(id: string): void {
-    const deleted = this.eventRepository.delete(id);
+  public async deleteEvent(id: string): Promise<void> {
+    const deleted = await this.eventRepository.delete(id);
     if (!deleted) {
       throw new NotFoundError('Event not found');
     }

@@ -5,14 +5,14 @@ import type { BookingService } from '../services/booking.service';
 export class BookingController {
   constructor(private readonly bookingService: BookingService) {}
 
-  public book = (req: Request, res: Response, next: NextFunction): void => {
+  public book = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       if (!req.user) {
         throw new UnauthorizedError();
       }
       const eventId = String(req.params.id);
       const { tickets } = req.body as { tickets: number };
-      const result = this.bookingService.bookTickets(req.user.sub, eventId, tickets);
+      const result = await this.bookingService.bookTickets(req.user.sub, eventId, tickets);
 
       res.status(201).json({
         booking: result.booking,
@@ -23,36 +23,36 @@ export class BookingController {
     }
   };
 
-  public addSeats = (req: Request, res: Response, next: NextFunction): void => {
+  public addSeats = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const eventId = String(req.params.id);
       const { seats } = req.body as { seats: number };
-      const event = this.bookingService.addSeats(eventId, seats);
+      const event = await this.bookingService.addSeats(eventId, seats);
       res.status(200).json({ event });
     } catch (error) {
       next(error);
     }
   };
 
-  public listMine = (req: Request, res: Response, next: NextFunction): void => {
+  public listMine = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       if (!req.user) {
         throw new UnauthorizedError();
       }
-      const bookings = this.bookingService.getUserBookings(req.user.sub);
+      const bookings = await this.bookingService.getUserBookings(req.user.sub);
       res.status(200).json({ bookings });
     } catch (error) {
       next(error);
     }
   };
 
-  public cancel = (req: Request, res: Response, next: NextFunction): void => {
+  public cancel = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       if (!req.user) {
         throw new UnauthorizedError();
       }
       const bookingId = String(req.params.id);
-      const result = this.bookingService.cancelBooking(bookingId, req.user.sub);
+      const result = await this.bookingService.cancelBooking(bookingId, req.user.sub);
       res.status(200).json({
         booking: result.booking,
         seatsAvailable: result.updatedEvent.seatsAvailable,

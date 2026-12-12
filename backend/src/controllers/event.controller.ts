@@ -5,58 +5,62 @@ import type { EventService } from '../services/event.service';
 export class EventController {
   constructor(private readonly eventService: EventService) {}
 
-  public create = (req: Request, res: Response, next: NextFunction): void => {
+  public create = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const event = this.eventService.createEvent(req.body);
+      const event = await this.eventService.createEvent(req.body);
       res.status(201).json({ event });
     } catch (error) {
       next(error);
     }
   };
 
-  public listUpcoming = (req: Request, res: Response, next: NextFunction): void => {
+  public listUpcoming = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
     try {
       const includePast =
         req.user?.role === 'admin' && req.query.includePast === 'true';
-      const events = this.eventService.getUpcomingEvents(includePast);
+      const events = await this.eventService.getUpcomingEvents(includePast);
       res.status(200).json({ events });
     } catch (error) {
       next(error);
     }
   };
 
-  public search = (_req: Request, res: Response, next: NextFunction): void => {
+  public search = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const filters = (res.locals.validatedQuery ?? {}) as EventSearchFilters;
-      const events = this.eventService.searchEvents(filters);
+      const events = await this.eventService.searchEvents(filters);
       res.status(200).json({ events });
     } catch (error) {
       next(error);
     }
   };
 
-  public getById = (req: Request, res: Response, next: NextFunction): void => {
+  public getById = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const event = this.eventService.getEventById(String(req.params.id));
+      const event = await this.eventService.getEventById(String(req.params.id));
       res.status(200).json({ event });
     } catch (error) {
       next(error);
     }
   };
 
-  public update = (req: Request, res: Response, next: NextFunction): void => {
+  public update = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const event = this.eventService.updateEvent(String(req.params.id), req.body);
+      const event = await this.eventService.updateEvent(String(req.params.id), req.body);
       res.status(200).json({ event });
     } catch (error) {
       next(error);
     }
   };
 
-  public remove = (req: Request, res: Response, next: NextFunction): void => {
+  public remove = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const id = String(req.params.id);
-      this.eventService.deleteEvent(id);
+      await this.eventService.deleteEvent(id);
       res.status(200).json({ message: 'Event deleted successfully', id });
     } catch (error) {
       next(error);

@@ -12,7 +12,7 @@ export interface UserRow {
   email: string;
   password_hash: string;
   role: UserRole;
-  created_at: string;
+  created_at: Date | string;
 }
 
 export interface EventRow {
@@ -21,11 +21,11 @@ export interface EventRow {
   name: string;
   venue: string;
   category: string;
-  date_time: string;
-  ticket_price: number;
+  date_time: Date | string;
+  ticket_price: number | string;
   seats_available: number;
-  created_at: string;
-  updated_at: string;
+  created_at: Date | string;
+  updated_at: Date | string;
 }
 
 export interface BookingRow {
@@ -33,15 +33,19 @@ export interface BookingRow {
   user_id: string;
   event_id: string;
   tickets: number;
-  total_price: number;
+  total_price: number | string;
   status: BookingStatus;
-  booked_at: string;
-  cancelled_at: string | null;
+  booked_at: Date | string;
+  cancelled_at: Date | string | null;
 }
 
 export const EVENT_SELECT_COLUMNS = `
   id, event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at
 `;
+
+export function toIso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
 
 export function mapUserRow(row: UserRow): User {
   return {
@@ -50,7 +54,7 @@ export function mapUserRow(row: UserRow): User {
     email: row.email,
     passwordHash: row.password_hash,
     role: row.role,
-    createdAt: row.created_at,
+    createdAt: toIso(row.created_at),
   };
 }
 
@@ -61,11 +65,11 @@ export function mapEventRow(row: EventRow): EventEntity {
     name: row.name,
     venue: row.venue,
     category: row.category,
-    dateTime: row.date_time,
-    ticketPrice: row.ticket_price,
-    seatsAvailable: row.seats_available,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    dateTime: toIso(row.date_time),
+    ticketPrice: Number(row.ticket_price),
+    seatsAvailable: Number(row.seats_available),
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
   };
 }
 
@@ -74,19 +78,19 @@ export function mapBookingRow(row: BookingRow): BookingEntity {
     id: row.id,
     userId: row.user_id,
     eventId: row.event_id,
-    tickets: row.tickets,
-    totalPrice: row.total_price,
+    tickets: Number(row.tickets),
+    totalPrice: Number(row.total_price),
     status: row.status,
-    bookedAt: row.booked_at,
-    cancelledAt: row.cancelled_at,
+    bookedAt: toIso(row.booked_at),
+    cancelledAt: row.cancelled_at ? toIso(row.cancelled_at) : null,
   };
 }
 
-export function isSqliteUniqueError(error: unknown): boolean {
+export function isPgUniqueViolation(error: unknown): boolean {
   return (
     typeof error === 'object' &&
     error !== null &&
     'code' in error &&
-    (error as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE'
+    (error as { code?: string }).code === '23505'
   );
 }

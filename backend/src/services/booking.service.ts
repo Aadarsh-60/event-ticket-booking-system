@@ -12,7 +12,11 @@ function assertPositiveWholeNumber(value: number, fieldName: string): void {
 export class BookingService {
   constructor(private readonly bookingRepository: IBookingRepository) {}
 
-  public bookTickets(userId: string, eventId: string, tickets: number): BookingMutationResult {
+  public async bookTickets(
+    userId: string,
+    eventId: string,
+    tickets: number
+  ): Promise<BookingMutationResult> {
     assertPositiveWholeNumber(tickets, 'tickets');
 
     return this.bookingRepository.bookTicketsAtomic({
@@ -24,16 +28,16 @@ export class BookingService {
     });
   }
 
-  public addSeats(eventId: string, seats: number): EventEntity {
+  public async addSeats(eventId: string, seats: number): Promise<EventEntity> {
     assertPositiveWholeNumber(seats, 'seats');
     return this.bookingRepository.addSeatsAtomic(eventId, seats, new Date().toISOString());
   }
 
-  public getUserBookings(userId: string): BookingWithEvent[] {
+  public async getUserBookings(userId: string): Promise<BookingWithEvent[]> {
     return this.bookingRepository.findByUserId(userId);
   }
 
-  public cancelBooking(bookingId: string, userId: string): BookingMutationResult {
+  public async cancelBooking(bookingId: string, userId: string): Promise<BookingMutationResult> {
     return this.bookingRepository.cancelBookingAtomic(
       bookingId,
       userId,
