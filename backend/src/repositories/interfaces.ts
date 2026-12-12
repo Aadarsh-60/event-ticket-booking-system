@@ -1,4 +1,10 @@
-import type { EventEntity, User, UserRole } from '../domain/types';
+import type {
+  BookingEntity,
+  BookingWithEvent,
+  EventEntity,
+  User,
+  UserRole,
+} from '../domain/types';
 
 export interface CreateUserInput {
   id: string;
@@ -46,4 +52,24 @@ export interface IEventRepository {
   search(filters: EventSearchFilters, nowIso: string): EventEntity[];
   update(id: string, patch: UpdateEventInput): EventEntity | null;
   delete(id: string): boolean;
+}
+
+export interface BookTicketsInput {
+  bookingId: string;
+  userId: string;
+  eventId: string;
+  tickets: number;
+  nowIso: string;
+}
+
+export interface BookingMutationResult {
+  booking: BookingEntity;
+  updatedEvent: EventEntity;
+}
+
+export interface IBookingRepository {
+  bookTicketsAtomic(input: BookTicketsInput): BookingMutationResult;
+  addSeatsAtomic(eventId: string, seats: number, nowIso: string): EventEntity;
+  findByUserId(userId: string): BookingWithEvent[];
+  cancelBookingAtomic(bookingId: string, userId: string, nowIso: string): BookingMutationResult;
 }

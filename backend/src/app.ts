@@ -3,16 +3,20 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { AppConfig } from './config/env';
 import { AuthController } from './controllers/auth.controller';
+import { BookingController } from './controllers/booking.controller';
 import { EventController } from './controllers/event.controller';
 import type { DatabaseManager } from './db/database';
 import { NotFoundError } from './domain/errors';
 import { createAuthMiddleware } from './middleware/auth.middleware';
 import { errorHandler } from './middleware/error.middleware';
+import { SqliteBookingRepository } from './repositories/booking.repository';
 import { SqliteEventRepository } from './repositories/event.repository';
 import { SqliteUserRepository } from './repositories/user.repository';
 import { createAuthRouter } from './routes/auth.routes';
+import { createBookingRouter, createEventBookingRouter } from './routes/booking.routes';
 import { createEventRouter } from './routes/event.routes';
 import { AuthService } from './services/auth.service';
+import { BookingService } from './services/booking.service';
 import { EventService } from './services/event.service';
 
 export interface AppDependencies {
@@ -40,6 +44,7 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
   // Repositories
   const userRepository = new SqliteUserRepository(dbManager.db);
   const eventRepository = new SqliteEventRepository(dbManager.db);
+  const bookingRepository = new SqliteBookingRepository(dbManager);
 
   // Services
   const authService = new AuthService(userRepository, {
@@ -48,6 +53,7 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
     saltRounds: config.nodeEnv === 'test' ? 4 : 10,
   });
   const eventService = new EventService(eventRepository);
+  const bookingService = new BookingService(bookingRepository);
 
   // Middleware
   const authMiddleware = createAuthMiddleware(authService);
@@ -55,9 +61,12 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
   // Controllers & Routes
   const authController = new AuthController(authService);
   const eventController = new EventController(eventService);
+  const bookingController = new BookingController(bookingService);
 
   app.use('/api/auth', createAuthRouter(authController));
+  app.use('/api/events', createEventBookingRouter(bookingController, authMiddleware));
   app.use('/api/events', createEventRouter(eventController, authMiddleware));
+  app.use('/api/bookings', createBookingRouter(bookingController, authMiddleware));
 
   // Unmatched routes -> 404
   app.use((_req, _res, next) => {

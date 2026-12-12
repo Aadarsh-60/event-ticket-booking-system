@@ -7,52 +7,18 @@ import type {
   IEventRepository,
   UpdateEventInput,
 } from './interfaces';
-
-interface EventRow {
-  id: string;
-  event_code: string;
-  name: string;
-  venue: string;
-  category: string;
-  date_time: string;
-  ticket_price: number;
-  seats_available: number;
-  created_at: string;
-  updated_at: string;
-}
-
-function mapEventRow(row: EventRow): EventEntity {
-  return {
-    id: row.id,
-    eventCode: row.event_code,
-    name: row.name,
-    venue: row.venue,
-    category: row.category,
-    dateTime: row.date_time,
-    ticketPrice: row.ticket_price,
-    seatsAvailable: row.seats_available,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
+import {
+  EVENT_SELECT_COLUMNS,
+  isSqliteUniqueError,
+  mapEventRow,
+  type EventRow,
+} from './mappers';
 
 function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
-function isSqliteUniqueError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE'
-  );
-}
-
-const EVENT_SELECT = `
-  SELECT id, event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at
-  FROM events
-`;
+const EVENT_SELECT = `SELECT ${EVENT_SELECT_COLUMNS} FROM events`;
 
 export class SqliteEventRepository implements IEventRepository {
   constructor(private readonly db: Database.Database) {}

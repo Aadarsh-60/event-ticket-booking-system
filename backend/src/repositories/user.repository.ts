@@ -1,27 +1,8 @@
 import type Database from 'better-sqlite3';
 import { ConflictError } from '../domain/errors';
-import type { User, UserRole } from '../domain/types';
+import type { User } from '../domain/types';
 import type { CreateUserInput, IUserRepository } from './interfaces';
-
-interface UserRow {
-  id: string;
-  name: string;
-  email: string;
-  password_hash: string;
-  role: UserRole;
-  created_at: string;
-}
-
-function mapUserRow(row: UserRow): User {
-  return {
-    id: row.id,
-    name: row.name,
-    email: row.email,
-    passwordHash: row.password_hash,
-    role: row.role,
-    createdAt: row.created_at,
-  };
-}
+import { isSqliteUniqueError, mapUserRow, type UserRow } from './mappers';
 
 export class SqliteUserRepository implements IUserRepository {
   constructor(private readonly db: Database.Database) {}
@@ -72,13 +53,4 @@ export class SqliteUserRepository implements IUserRepository {
 
     return row ? mapUserRow(row) : null;
   }
-}
-
-function isSqliteUniqueError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE'
-  );
 }
