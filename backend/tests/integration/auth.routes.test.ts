@@ -145,4 +145,56 @@ describe('Auth Routes Integration (/api/auth)', () => {
       expect(malformedJson.status).toBe(400);
     });
   });
+
+  describe('GET /api/auth/me & PATCH /api/auth/me', () => {
+    it('should fetch and update authenticated user profile name and password', async () => {
+      const reg = await request(app).post('/api/auth/register').send({
+        name: 'Profile User',
+        email: 'profile@example.com',
+        password: 'InitialPassword123!',
+      });
+      const token = reg.body.token;
+
+      const meRes = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${token}`);
+      expect(meRes.status).toBe(200);
+      expect(meRes.body.user.email).toBe('profile@example.com');
+      expect(meRes.body.user.passwordHash).toBeUndefined();
+
+      // Update name only
+      const nameUpdate = await request(app)
+        .patch('/api/auth/me')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ name: 'Updated Profile Name' });
+      expect(nameUpdate.status).toBe(200);
+      expect(nameUpdate.body.user.name).toBe('Updated Profile Name');
+
+      // Wrong current password rejected
+      const badPw = await request(app)
+        .patch('/api/auth/me')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          currentPassword: 'WrongPassword!',
+          newPassword: 'NewStrongPassword123!',
+        });
+      expect(badPw.status).toBe(401);
+
+      // Correct current password updates password
+      const goodPw = await request(app)
+        .patch('/api/auth/me')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          currentPassword: 'InitialPassword123!',
+          newPassword: 'NewStrongPassword123!',
+        });
+      expect(goodPw.status).toBe(200);
+
+      const loginNew = await request(app).post('/api/auth/login').send({
+        email: 'profile@example.com',
+        password: 'NewStrongPassword123!',
+      });
+      expect(loginNew.status).toBe(200);
+    });
+  });
 });

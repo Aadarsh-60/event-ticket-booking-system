@@ -25,6 +25,13 @@ function createMockUserRepo(): IUserRepository {
     findById: vi.fn(async (id) => {
       return users.find((u) => u.id === id) ?? null;
     }),
+    updateProfile: vi.fn(async (id, patch) => {
+      const idx = users.findIndex((u) => u.id === id);
+      if (idx === -1) return null;
+      if (patch.name !== undefined) users[idx].name = patch.name;
+      if (patch.passwordHash !== undefined) users[idx].passwordHash = patch.passwordHash;
+      return users[idx];
+    }),
   };
 }
 
