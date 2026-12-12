@@ -2,7 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { Navbar } from './components/Navbar';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { AdminEventsPage } from './pages/AdminEventsPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
@@ -11,8 +11,18 @@ import { ProfilePage } from './pages/ProfilePage';
 import { RegisterPage } from './pages/RegisterPage';
 
 function AppRoutes() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { search } = useLocation();
+
+  const homeElement = !token ? (
+    <LandingPage />
+  ) : user?.role === 'admin' ? (
+    <Navigate to="/admin" replace />
+  ) : (
+    <ProtectedRoute>
+      <DashboardPage />
+    </ProtectedRoute>
+  );
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -26,13 +36,11 @@ function AppRoutes() {
           path="/register"
           element={token ? <Navigate to={`/${search}`} replace /> : <RegisterPage />}
         />
+        <Route path="/" element={homeElement} />
         <Route
-          path="/"
-          element={
-            token ? <ProtectedRoute><DashboardPage /></ProtectedRoute> : <LandingPage />
-          }
+          path="/events"
+          element={token ? <ProtectedRoute><DashboardPage /></ProtectedRoute> : <LandingPage eventsOnly />}
         />
-        <Route path="/events" element={token ? <Navigate to="/" replace /> : <LandingPage eventsOnly />} />
         <Route
           path="/bookings"
           element={
@@ -53,7 +61,7 @@ function AppRoutes() {
           path="/admin"
           element={
             <ProtectedRoute adminOnly>
-              <AdminEventsPage />
+              <AdminDashboardPage />
             </ProtectedRoute>
           }
         />
@@ -74,4 +82,3 @@ export function App() {
 }
 
 export default App;
-

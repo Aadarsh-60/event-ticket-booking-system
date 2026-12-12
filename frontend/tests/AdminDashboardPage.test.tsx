@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AdminDashboardPage } from '../src/pages/AdminDashboardPage';
@@ -253,3 +253,4 @@ describe('Admin SaaS Dashboard', () => {
     expect(await screen.findByText('$200.00')).toBeInTheDocument();
   });
 });
+
