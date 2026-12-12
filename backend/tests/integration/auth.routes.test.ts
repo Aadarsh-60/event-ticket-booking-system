@@ -1,0 +1,148 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import request from 'supertest';
+import type { Express } from 'express';
+import { createTestDatabase, type TestDbContext } from '../helpers/test-db';
+import { createApp } from '../../src/app';
+import { loadConfig } from '../../src/config/env';
+
+describe('Auth Routes Integration (/api/auth)', () => {
+  let dbCtx: TestDbContext;
+  let app: Express;
+
+  beforeEach(() => {
+    dbCtx = createTestDatabase();
+    const config = loadConfig({
+      NODE_ENV: 'test',
+      PORT: '4000',
+      DATABASE_PATH: dbCtx.dbPath,
+      JWT_SECRET: 'integration-test-jwt-secret-at-least-32-chars',
+      JWT_EXPIRES_IN: '1h',
+      CORS_ORIGIN: 'http://localhost:5173',
+    });
+    app = createApp({ dbManager: dbCtx.dbManager, config });
+  });
+
+  afterEach(() => {
+    dbCtx.cleanup();
+  });
+
+  describe('POST /api/auth/register', () => {
+    it('should register a user and return 201 with user profile and JWT token', async () => {
+      const res = await request(app).post('/api/auth/register').send({
+        name: 'Jane Doe',
+        email: 'jane@example.com',
+        password: 'StrongPassword123',
+      });
+
+      expect(res.status).toBe(201);
+      expect(res.body.user).toMatchObject({
+        name: 'Jane Doe',
+        email: 'jane@example.com',
+        role: 'user',
+      });
+      expect(res.body.user.id).toBeTypeOf('string');
+      expect(res.body.user.passwordHash).toBeUndefined();
+      expect(res.body.token).toBeTypeOf('string');
+    });
+
+    it('should ignore attempts to escalate role to admin via public registration', async () => {
+      const res = await request(app).post('/api/auth/register').send({
+        name: 'Sneaky User',
+        email: 'sneaky@example.com',
+        password: 'StrongPassword123',
+        role: 'admin',
+      });
+
+      expect(res.status).toBe(201);
+      expect(res.body.user.role).toBe('user');
+    });
+
+    it('should return 409 when registering with an existing email (case-insensitive)', async () => {
+      await request(app).post('/api/auth/register').send({
+        name: 'Jane Doe',
+        email: 'jane@example.com',
+        password: 'StrongPassword123',
+      });
+
+      const dupRes = await request(app).post('/api/auth/register').send({
+        name: 'Another Jane',
+        email: 'JANE@example.com',
+        password: 'StrongPassword123',
+      });
+
+      expect(dupRes.status).toBe(409);
+      expect(dupRes.body.error.code).toBe('CONFLICT');
+    });
+
+    it('should return 400 for invalid email, short password, or missing name', async () => {
+      const badEmail = await request(app).post('/api/auth/register').send({
+        name: 'Jane',
+        email: 'not-an-email',
+        password: 'StrongPassword123',
+      });
+      expect(badEmail.status).toBe(400);
+
+      const shortPw = await request(app).post('/api/auth/register').send({
+        name: 'Jane',
+        email: 'jane@example.com',
+        password: '123',
+      });
+      expect(shortPw.status).toBe(400);
+
+      const missingName = await request(app).post('/api/auth/register').send({
+        email: 'jane@example.com',
+        password: 'StrongPassword123',
+      });
+      expect(missingName.status).toBe(400);
+    });
+  });
+
+  describe('POST /api/auth/login', () => {
+    beforeEach(async () => {
+      await request(app).post('/api/auth/register').send({
+        name: 'John Smith',
+        email: 'john@example.com',
+        password: 'MySecretPassword99',
+      });
+    });
+
+    it('should log in an existing user and return 200 with JWT token', async () => {
+      const res = await request(app).post('/api/auth/login').send({
+        email: 'john@example.com',
+        password: 'MySecretPassword99',
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.user.email).toBe('john@example.com');
+      expect(res.body.user.passwordHash).toBeUndefined();
+      expect(res.body.token).toBeTypeOf('string');
+    });
+
+    it('should return 401 on wrong password or unregistered email', async () => {
+      const wrongPw = await request(app).post('/api/auth/login').send({
+        email: 'john@example.com',
+        password: 'WrongPassword',
+      });
+      expect(wrongPw.status).toBe(401);
+
+      const unknown = await request(app).post('/api/auth/login').send({
+        email: 'nobody@example.com',
+        password: 'MySecretPassword99',
+      });
+      expect(unknown.status).toBe(401);
+    });
+
+    it('should return 400 when request body fails validation or has malformed JSON', async () => {
+      const missingFields = await request(app).post('/api/auth/login').send({
+        email: 'john@example.com',
+      });
+      expect(missingFields.status).toBe(400);
+
+      const malformedJson = await request(app)
+        .post('/api/auth/login')
+        .set('Content-Type', 'application/json')
+        .send('{"email": "broken');
+      expect(malformedJson.status).toBe(400);
+    });
+  });
+});
