@@ -6,12 +6,12 @@ Generated after migrating the backend persistence layer to PostgreSQL 17 and ver
 
 | Suite | Command | Test Files | Tests Passed | Status |
 | :--- | :--- | :---: | :---: | :---: |
-| **Backend (Unit + Integration + Concurrency)** | `cd backend && npm run test:coverage` | 11 | 59 / 59 | PASSED |
+| **Backend (Unit + Integration + Concurrency)** | `cd backend && npm run test:coverage` | 11 | 60 / 60 | PASSED |
 | **Backend Typecheck & Build** | `cd backend && npm run typecheck && npm run build` | — | — | PASSED |
-| **Frontend (Component & Page RTL)** | `cd frontend && npm test` | 5 | 8 / 8 | PASSED |
+| **Frontend (Component & Page RTL)** | `cd frontend && npm test` | 6 | 14 / 14 | PASSED |
 | **Frontend Typecheck & Production Build** | `cd frontend && npm run typecheck && npm run build` | — | — | PASSED |
 
-**Total Automated Tests Passed: 67 / 67 (100%)**
+**Total Automated Tests Passed: 74 / 74 (100%)**
 
 ---
 
@@ -32,14 +32,14 @@ Integration tests execute in parallel against real **PostgreSQL 17** using isola
   - `tests/integration/event.routes.test.ts` — **9 passed**: Protected route enforcement (`401`), admin-only enforcement (`403`), CRUD lifecycle, unique `eventCode` conflict (`409`), upcoming-only filtering, multi-criteria `ILIKE` search (`name`, `venue`, `category`, date range, price range), `LIKE` wildcard escaping (`%`, `_`).
   - `tests/integration/booking.routes.test.ts` — **11 passed**: End-to-end booking flow, price snapshot, invalid/excess ticket rejection leaving `seatsAvailable` unchanged, past-event rejection, admin `add-seats`, user-scoped `GET /api/bookings/me`, owner-only cancellation, started-event cancellation rejection, **parallel booking race-condition test (4 concurrent requests for 2 tickets on 5 seats -> 2 succeed, 2 conflict, 1 seat left via `FOR UPDATE`)**, and **concurrent double-cancellation race-condition test (1 succeeds, 1 conflicts, seats restored once)**.
   - `tests/integration/seed.test.ts` — **1 passed**: Idempotent admin, demo user, and sample upcoming events seeding.
-  - `tests/integration/app.test.ts` — **2 passed**: `GET /api/health` probe, 404 unmatched endpoint handling, search query validation (`400`).
+  - `tests/integration/app.test.ts` — **3 passed**: `GET /api/health` probe, 404 unmatched endpoint handling, search query validation (`400`), and public read-only `GET /api/public/events` catalog excluding past events while keeping `GET /api/events` protected (`401`).
 
 ### Backend Code Coverage (`v8`)
 
 | Area | % Statements | % Branch | % Functions | % Lines |
 | :--- | :---: | :---: | :---: | :---: |
-| **All Files** | **93.20%** | **81.90%** | **97.93%** | **93.20%** |
-| `src/app.ts` | 100.00% | 75.00% | 100.00% | 100.00% |
+| **All Files** | **93.08%** | **81.70%** | **97.93%** | **93.08%** |
+| `src/app.ts` | 96.82% | 66.66% | 100.00% | 96.82% |
 | `src/config/env.ts` | 93.18% | 63.63% | 100.00% | 93.18% |
 | `src/db/` | 98.72% | 65.51% | 100.00% | 98.72% |
 | `src/domain/errors.ts` | 100.00% | 100.00% | 100.00% | 100.00% |
@@ -58,3 +58,4 @@ Integration tests execute in parallel against real **PostgreSQL 17** using isola
 - `tests/DashboardSearch.test.tsx` — **1 passed**: Upcoming events loading, search filter submission, BookingModal ticket quantity booking, and live seat count update.
 - `tests/MyBookingsPage.test.tsx` — **1 passed**: Rendering confirmed/cancelled/past bookings, displaying `"Cancel Booking"` strictly on confirmed upcoming bookings, and cancelling on click.
 - `tests/AdminEventsPage.test.tsx` — **1 passed**: Admin table loading, adding seats modal flow, and delete confirmation flow.
+- `tests/LandingPage.test.tsx` — **6 passed**: Sticky public navbar links, split hero with embedded login & demo quick-fill buttons, platform highlights, real public event cards with category imagery, category filtering & search empty state, error retry flow, Discover-Book-Attend steps, FAQ accordion, and Contact Us validation.
