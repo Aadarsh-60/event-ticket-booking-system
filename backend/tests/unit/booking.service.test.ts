@@ -18,7 +18,7 @@ function createMockBookingRepo(seedEvents: EventEntity[]): {
   const bookings: BookingEntity[] = [];
 
   const repo: IBookingRepository = {
-    bookTicketsAtomic: vi.fn(({ bookingId, userId, eventId, tickets, nowIso }) => {
+    bookTicketsAtomic: vi.fn(async ({ bookingId, userId, eventId, tickets, nowIso }) => {
       const event = events.find((e) => e.id === eventId);
       if (!event) {
         throw new NotFoundError('Event not found');
@@ -48,7 +48,7 @@ function createMockBookingRepo(seedEvents: EventEntity[]): {
       return { booking, updatedEvent: { ...event } };
     }),
 
-    addSeatsAtomic: vi.fn((eventId, seats, nowIso) => {
+    addSeatsAtomic: vi.fn(async (eventId, seats, nowIso) => {
       const event = events.find((e) => e.id === eventId);
       if (!event) {
         throw new NotFoundError('Event not found');
@@ -58,7 +58,7 @@ function createMockBookingRepo(seedEvents: EventEntity[]): {
       return { ...event };
     }),
 
-    findByUserId: vi.fn((userId): BookingWithEvent[] => {
+    findByUserId: vi.fn(async (userId): Promise<BookingWithEvent[]> => {
       return bookings
         .filter((b) => b.userId === userId)
         .map((b) => {
@@ -78,7 +78,7 @@ function createMockBookingRepo(seedEvents: EventEntity[]): {
         });
     }),
 
-    cancelBookingAtomic: vi.fn((bookingId, userId, nowIso) => {
+    cancelBookingAtomic: vi.fn(async (bookingId, userId, nowIso) => {
       const booking = bookings.find((b) => b.id === bookingId);
       if (!booking) {
         throw new NotFoundError('Booking not found');
@@ -139,8 +139,8 @@ describe('BookingService (Unit Tests)', () => {
     service = new BookingService(store.repo);
   });
 
-  it('should create a booking, compute totalPrice snapshot, and decrement seatsAvailable', () => {
-    const { booking, updatedEvent } = service.bookTickets('user-1', 'evt-future', 3);
+  it('should create a booking, compute totalPrice snapshot, and decrement seatsAvailable', async () => {
+    const { booking, updatedEvent } = await service.bookTickets('user-1', 'evt-future', 3);
 
     expect(booking.userId).toBe('user-1');
     expect(booking.eventId).toBe('evt-future');
@@ -149,53 +149,49 @@ describe('BookingService (Unit Tests)', () => {
     expect(booking.status).toBe('confirmed');
     expect(updatedEvent.seatsAvailable).toBe(7);
 
-    // Even if event ticketPrice changes later, stored booking preserves original price snapshot
     store.events[0].ticketPrice = 80;
-    const myBookings = service.getUserBookings('user-1');
+    const myBookings = await service.getUserBookings('user-1');
     expect(myBookings[0].totalPrice).toBe(149.97);
   });
 
-  it('should reject invalid ticket counts (0, negative, decimal) without altering seats', () => {
-    expect(() => service.bookTickets('user-1', 'evt-future', 0)).toThrow(ValidationError);
-    expect(() => service.bookTickets('user-1', 'evt-future', -2)).toThrow(ValidationError);
-    expect(() => service.bookTickets('user-1', 'evt-future', 1.5)).toThrow(ValidationError);
+  it('should reject invalid ticket counts (0, negative, decimal) without altering seats', async () => {
+    await expect(service.bookTickets('user-1', 'evt-future', 0)).rejects.toThrow(ValidationError);
+    await expect(service.bookTickets('user-1', 'evt-future', -2)).rejects.toThrow(ValidationError);
+    await expect(service.bookTickets('user-1', 'evt-future', 1.5)).rejects.toThrow(ValidationError);
     expect(store.events[0].seatsAvailable).toBe(10);
   });
 
-  it('should reject booking more tickets than available and leave seats unchanged', () => {
-    expect(() => service.bookTickets('user-1', 'evt-future', 11)).toThrow(ConflictError);
+  it('should reject booking more tickets than available and leave seats unchanged', async () => {
+    await expect(service.bookTickets('user-1', 'evt-future', 11)).rejects.toThrow(ConflictError);
     expect(store.events[0].seatsAvailable).toBe(10);
   });
 
-  it('should reject booking a past event', () => {
-    expect(() => service.bookTickets('user-1', 'evt-past', 1)).toThrow(ValidationError);
+  it('should reject booking a past event', async () => {
+    await expect(service.bookTickets('user-1', 'evt-past', 1)).rejects.toThrow(ValidationError);
   });
 
-  it('should add seats to an event and reject invalid seat counts', () => {
-    const updated = service.addSeats('evt-future', 25);
+  it('should add seats to an event and reject invalid seat counts', async () => {
+    const updated = await service.addSeats('evt-future', 25);
     expect(updated.seatsAvailable).toBe(35);
 
-    expect(() => service.addSeats('evt-future', 0)).toThrow(ValidationError);
-    expect(() => service.addSeats('evt-future', -5)).toThrow(ValidationError);
-    expect(() => service.addSeats('evt-future', 2.5)).toThrow(ValidationError);
+    await expect(service.addSeats('evt-future', 0)).rejects.toThrow(ValidationError);
+    await expect(service.addSeats('evt-future', -5)).rejects.toThrow(ValidationError);
+    await expect(service.addSeats('evt-future', 2.5)).rejects.toThrow(ValidationError);
   });
 
-  it('should allow owner to cancel before event starts, restore seats, and prevent double cancel or non-owner cancel', () => {
-    const { booking } = service.bookTickets('user-1', 'evt-future', 4);
+  it('should allow owner to cancel before event starts, restore seats, and prevent double cancel or non-owner cancel', async () => {
+    const { booking } = await service.bookTickets('user-1', 'evt-future', 4);
     expect(store.events[0].seatsAvailable).toBe(6);
 
-    // Non-owner cannot cancel
-    expect(() => service.cancelBooking(booking.id, 'user-2')).toThrow(ForbiddenError);
+    await expect(service.cancelBooking(booking.id, 'user-2')).rejects.toThrow(ForbiddenError);
     expect(store.events[0].seatsAvailable).toBe(6);
 
-    // Owner cancels successfully
-    const cancelled = service.cancelBooking(booking.id, 'user-1');
+    const cancelled = await service.cancelBooking(booking.id, 'user-1');
     expect(cancelled.booking.status).toBe('cancelled');
     expect(cancelled.booking.cancelledAt).toBeTruthy();
     expect(cancelled.updatedEvent.seatsAvailable).toBe(10);
 
-    // Cannot cancel twice
-    expect(() => service.cancelBooking(booking.id, 'user-1')).toThrow(ConflictError);
+    await expect(service.cancelBooking(booking.id, 'user-1')).rejects.toThrow(ConflictError);
     expect(store.events[0].seatsAvailable).toBe(10);
   });
 });

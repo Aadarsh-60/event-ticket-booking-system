@@ -7,7 +7,7 @@ import { ConflictError, UnauthorizedError } from '../../src/domain/errors';
 function createMockUserRepo(): IUserRepository {
   const users: User[] = [];
   return {
-    create: vi.fn((input) => {
+    create: vi.fn(async (input) => {
       if (users.some((u) => u.email.toLowerCase() === input.email.toLowerCase())) {
         throw new ConflictError('An account with this email already exists');
       }
@@ -19,10 +19,10 @@ function createMockUserRepo(): IUserRepository {
       users.push(created);
       return created;
     }),
-    findByEmail: vi.fn((email) => {
+    findByEmail: vi.fn(async (email) => {
       return users.find((u) => u.email.toLowerCase() === email.toLowerCase()) ?? null;
     }),
-    findById: vi.fn((id) => {
+    findById: vi.fn(async (id) => {
       return users.find((u) => u.id === id) ?? null;
     }),
   };
@@ -37,7 +37,7 @@ describe('AuthService (Unit Tests)', () => {
     authService = new AuthService(userRepo, {
       jwtSecret: 'test-secret-key-with-sufficient-length-32',
       jwtExpiresIn: '1h',
-      saltRounds: 4, // Fast hashing in unit tests
+      saltRounds: 4,
     });
   });
 
@@ -60,8 +60,7 @@ describe('AuthService (Unit Tests)', () => {
     expect(payload.email).toBe('alice@example.com');
     expect(payload.role).toBe('user');
 
-    // Stored password must be hashed, never plaintext
-    const stored = userRepo.findByEmail('alice@example.com');
+    const stored = await userRepo.findByEmail('alice@example.com');
     expect(stored?.passwordHash).not.toBe('Password123!');
   });
 

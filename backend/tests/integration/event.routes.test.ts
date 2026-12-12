@@ -4,7 +4,7 @@ import type { Express } from 'express';
 import { createTestDatabase, type TestDbContext } from '../helpers/test-db';
 import { createApp } from '../../src/app';
 import { loadConfig } from '../../src/config/env';
-import { SqliteUserRepository } from '../../src/repositories/user.repository';
+import { PostgresUserRepository } from '../../src/repositories/user.repository';
 import bcrypt from 'bcryptjs';
 
 describe('Events Routes Integration (/api/events)', () => {
@@ -14,11 +14,11 @@ describe('Events Routes Integration (/api/events)', () => {
   let userToken: string;
 
   beforeEach(async () => {
-    dbCtx = createTestDatabase();
+    dbCtx = await createTestDatabase();
     const config = loadConfig({
       NODE_ENV: 'test',
       PORT: '4000',
-      DATABASE_PATH: dbCtx.dbPath,
+      DATABASE_URL: dbCtx.databaseUrl,
       JWT_SECRET: 'integration-test-jwt-secret-at-least-32-chars',
       JWT_EXPIRES_IN: '1h',
       CORS_ORIGIN: 'http://localhost:5173',
@@ -26,8 +26,8 @@ describe('Events Routes Integration (/api/events)', () => {
     app = createApp({ dbManager: dbCtx.dbManager, config });
 
     // Seed an admin user directly in DB and obtain JWT via login
-    const userRepo = new SqliteUserRepository(dbCtx.dbManager.db);
-    userRepo.create({
+    const userRepo = new PostgresUserRepository(dbCtx.dbManager);
+    await userRepo.create({
       id: 'admin-1',
       name: 'Admin User',
       email: 'admin@example.com',
@@ -50,8 +50,8 @@ describe('Events Routes Integration (/api/events)', () => {
     userToken = userReg.body.token;
   });
 
-  afterEach(() => {
-    dbCtx.cleanup();
+  afterEach(async () => {
+    await dbCtx.cleanup();
   });
 
   const sampleEvent = {

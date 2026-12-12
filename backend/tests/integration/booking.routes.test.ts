@@ -5,7 +5,7 @@ import bcrypt from 'bcryptjs';
 import { createTestDatabase, type TestDbContext } from '../helpers/test-db';
 import { createApp } from '../../src/app';
 import { loadConfig } from '../../src/config/env';
-import { SqliteUserRepository } from '../../src/repositories/user.repository';
+import { PostgresUserRepository } from '../../src/repositories/user.repository';
 
 describe('Bookings & Seat Inventory Integration (/api/events/:id/book, /add-seats, /api/bookings)', () => {
   let dbCtx: TestDbContext;
@@ -17,19 +17,19 @@ describe('Bookings & Seat Inventory Integration (/api/events/:id/book, /add-seat
   let pastEventId: string;
 
   beforeEach(async () => {
-    dbCtx = createTestDatabase();
+    dbCtx = await createTestDatabase();
     const config = loadConfig({
       NODE_ENV: 'test',
       PORT: '4000',
-      DATABASE_PATH: dbCtx.dbPath,
+      DATABASE_URL: dbCtx.databaseUrl,
       JWT_SECRET: 'integration-test-jwt-secret-at-least-32-chars',
       JWT_EXPIRES_IN: '1h',
       CORS_ORIGIN: 'http://localhost:5173',
     });
     app = createApp({ dbManager: dbCtx.dbManager, config });
 
-    const userRepo = new SqliteUserRepository(dbCtx.dbManager.db);
-    userRepo.create({
+    const userRepo = new PostgresUserRepository(dbCtx.dbManager);
+    await userRepo.create({
       id: 'admin-1',
       name: 'Admin',
       email: 'admin@example.com',
@@ -88,8 +88,8 @@ describe('Bookings & Seat Inventory Integration (/api/events/:id/book, /add-seat
     pastEventId = pastRes.body.event.id;
   });
 
-  afterEach(() => {
-    dbCtx.cleanup();
+  afterEach(async () => {
+    await dbCtx.cleanup();
   });
 
   describe('POST /api/events/:id/book', () => {
@@ -247,24 +247,18 @@ describe('Bookings & Seat Inventory Integration (/api/events/:id/book, /add-seat
     });
 
     it('should reject cancelling a booking for an event that has already started', async () => {
-      // Seed a booking on the past event directly in SQLite to simulate a booking made before start
-      dbCtx.dbManager.db
-        .prepare(
-          `INSERT INTO bookings (id, user_id, event_id, tickets, total_price, status, booked_at)
-           VALUES (?, ?, ?, ?, ?, 'confirmed', ?)`
-        )
-        .run(
-          'past-booking-1',
-          (
-            await request(app)
-              .post('/api/auth/login')
-              .send({ email: 'alice@example.com', password: 'Password123!' })
-          ).body.user.id,
-          pastEventId,
-          2,
-          80,
-          '2021-01-01T10:00:00.000Z'
-        );
+      // Seed a booking on the past event directly in PostgreSQL to simulate a booking made before start
+      const userId = (
+        await request(app)
+          .post('/api/auth/login')
+          .send({ email: 'alice@example.com', password: 'Password123!' })
+      ).body.user.id;
+
+      await dbCtx.dbManager.query(
+        `INSERT INTO bookings (id, user_id, event_id, tickets, total_price, status, booked_at)
+         VALUES ($1, $2, $3, $4, $5, 'confirmed', $6)`,
+        ['past-booking-1', userId, pastEventId, 2, 80, '2021-01-01T10:00:00.000Z']
+      );
 
       const res = await request(app)
         .post('/api/bookings/past-booking-1/cancel')

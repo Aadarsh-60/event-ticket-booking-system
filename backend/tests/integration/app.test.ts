@@ -9,12 +9,12 @@ describe('App Health, 404 & Query Validation (Integration)', () => {
   let dbCtx: TestDbContext;
   let app: Express;
 
-  beforeEach(() => {
-    dbCtx = createTestDatabase();
+  beforeEach(async () => {
+    dbCtx = await createTestDatabase();
     const config = loadConfig({
       NODE_ENV: 'test',
       PORT: '4000',
-      DATABASE_PATH: dbCtx.dbPath,
+      DATABASE_URL: dbCtx.databaseUrl,
       JWT_SECRET: 'integration-test-jwt-secret-at-least-32-chars',
       JWT_EXPIRES_IN: '1h',
       CORS_ORIGIN: 'http://localhost:5173',
@@ -22,8 +22,8 @@ describe('App Health, 404 & Query Validation (Integration)', () => {
     app = createApp({ dbManager: dbCtx.dbManager, config });
   });
 
-  afterEach(() => {
-    dbCtx.cleanup();
+  afterEach(async () => {
+    await dbCtx.cleanup();
   });
 
   it('should return 200 on GET /api/health and 404 on unknown endpoints', async () => {

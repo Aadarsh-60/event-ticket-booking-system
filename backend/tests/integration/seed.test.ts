@@ -1,18 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createTestDatabase, type TestDbContext } from '../helpers/test-db';
 import { seedDatabase } from '../../src/db/seed';
-import { SqliteUserRepository } from '../../src/repositories/user.repository';
-import { SqliteEventRepository } from '../../src/repositories/event.repository';
+import { PostgresUserRepository } from '../../src/repositories/user.repository';
+import { PostgresEventRepository } from '../../src/repositories/event.repository';
 
 describe('Database Seeder (Integration)', () => {
   let dbCtx: TestDbContext;
 
-  beforeEach(() => {
-    dbCtx = createTestDatabase();
+  beforeEach(async () => {
+    dbCtx = await createTestDatabase();
   });
 
-  afterEach(() => {
-    dbCtx.cleanup();
+  afterEach(async () => {
+    await dbCtx.cleanup();
   });
 
   it('should seed default admin, demo user, and sample upcoming events idempotently', async () => {
@@ -26,16 +26,15 @@ describe('Database Seeder (Integration)', () => {
     expect(firstResult.adminCreated).toBe(true);
     expect(firstResult.eventsCreated).toBeGreaterThanOrEqual(4);
 
-    const userRepo = new SqliteUserRepository(dbCtx.dbManager.db);
-    const admin = userRepo.findByEmail('admin@eventbooking.local');
+    const userRepo = new PostgresUserRepository(dbCtx.dbManager);
+    const admin = await userRepo.findByEmail('admin@eventbooking.local');
     expect(admin).not.toBeNull();
     expect(admin?.role).toBe('admin');
 
-    const eventRepo = new SqliteEventRepository(dbCtx.dbManager.db);
-    const upcoming = eventRepo.findUpcoming(new Date().toISOString());
+    const eventRepo = new PostgresEventRepository(dbCtx.dbManager);
+    const upcoming = await eventRepo.findUpcoming(new Date().toISOString());
     expect(upcoming.length).toBeGreaterThanOrEqual(4);
 
-    // Running seed a second time must be a safe no-op
     const secondResult = await seedDatabase(dbCtx.dbManager, {
       adminName: 'System Admin',
       adminEmail: 'admin@eventbooking.local',
@@ -45,6 +44,6 @@ describe('Database Seeder (Integration)', () => {
 
     expect(secondResult.adminCreated).toBe(false);
     expect(secondResult.eventsCreated).toBe(0);
-    expect(eventRepo.findUpcoming(new Date().toISOString())).toHaveLength(upcoming.length);
+    expect(await eventRepo.findUpcoming(new Date().toISOString())).toHaveLength(upcoming.length);
   });
 });
