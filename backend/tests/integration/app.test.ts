@@ -50,4 +50,26 @@ describe('App Health, 404 & Query Validation (Integration)', () => {
     expect(badQuery.status).toBe(400);
     expect(badQuery.body.error.code).toBe('VALIDATION_ERROR');
   });
+
+  it('should serve upcoming events on public GET /api/public/events without exposing past events', async () => {
+    await dbCtx.dbManager.query(
+      `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
+       VALUES
+         ('pub-future', 'PUB-FUT', 'Upcoming Music Fest', 'Central Park', 'concert', '2099-05-01T18:00:00.000Z', 55, 100),
+         ('pub-past', 'PUB-PAST', 'Old Music Fest', 'Old Arena', 'concert', '2020-01-01T18:00:00.000Z', 30, 50)`
+    );
+
+    const res = await request(app).get('/api/public/events');
+    expect(res.status).toBe(200);
+    expect(res.body.events).toHaveLength(1);
+    expect(res.body.events[0]).toMatchObject({
+      id: 'pub-future',
+      eventCode: 'PUB-FUT',
+      name: 'Upcoming Music Fest',
+    });
+
+    // Protected /api/events must still require authentication
+    const protectedRes = await request(app).get('/api/events');
+    expect(protectedRes.status).toBe(401);
+  });
 });
