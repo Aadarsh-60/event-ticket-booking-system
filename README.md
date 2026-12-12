@@ -7,7 +7,8 @@ A full-stack **Event Ticket Booking System** built with **Node.js, TypeScript, E
 ## Features
 
 ### Backend REST API
-- **Authentication & RBAC (`JWT` + `bcryptjs`)**: User registration (`POST /api/auth/register`), login (`POST /api/auth/login`), role-based access control (`user` / `admin`), and privilege-escalation protection on public signup.
+- **Authentication & RBAC (`JWT` + `bcryptjs`)**: User registration (`POST /api/auth/register`), login (`POST /api/auth/login`), authenticated profile read & update (`GET /api/auth/me`, `PATCH /api/auth/me`), role-based access control (`user` / `admin`), and privilege-escalation protection on public signup.
+- **Admin Dashboard Analytics (`GET /api/admin/dashboard`)**: Admin-only real PostgreSQL aggregations across events, confirmed/cancelled bookings, booked seats, booking value, daily booking trends, category distribution, and attendee activity.
 - **Event Management**:
   - Admin-only creation (`POST /api/events`), update (`PUT /api/events/:id`), deletion (`DELETE /api/events/:id`), and seat replenishment (`POST /api/events/:id/add-seats`).
   - Unique case-insensitive `eventCode` enforcement across creates and updates (`LOWER(event_code)` unique index).
@@ -20,9 +21,8 @@ A full-stack **Event Ticket Booking System** built with **Node.js, TypeScript, E
 ### Frontend SPA (React + TypeScript + Tailwind CSS)
 - **Public Landing Experience**: Dark navy & indigo split-screen hero with embedded login form and quick demo account buttons, sticky navigation, platform highlights, live upcoming events fetched from PostgreSQL with category imagery, interactive categories (`Music`, `Sports`, `Technology`, `Workshops`), Discover–Book–Attend walkthrough, About Us, FAQ accordion, validated Contact Us form, CTA banner, and footer. Unauthenticated visitors can browse public events and are routed to sign in before booking.
 - **Authentication**: Responsive Login & Registration pages with inline error alerts and quick-fill demo buttons for reviewers.
-- **Events Dashboard**: Live upcoming events grid, collapsible advanced filters (name, venue, category, date range, price range), and a **Book Tickets** modal with live total calculation. The Book button is automatically disabled when an event is **Sold Out** or **Already Started**.
-- **My Bookings**: Displays booking history with status badges (`confirmed` / `cancelled`), price snapshots, and a **Cancel Booking** button shown only on cancellable upcoming bookings.
-- **Admin Panel**: Dedicated management table for admins to create, edit, delete events, and replenish seats.
+- **Attendee Experience (`DashboardPage`, `MyBookingsPage`, `ProfilePage`)**: Sticky navbar (`Explore Events`, `My Bookings`, notifications, profile dropdown), hero banner with photography & search, category tabs (`Concerts`, `Conferences`, `Sports`, `Theatre`, plus dynamic categories), sorting, grid/list view toggle, **Book Tickets** modal with live total calculation, status-tabbed **My Bookings** (`Upcoming`, `Completed`, `Cancelled`) with owner cancellation on upcoming bookings, and `/profile` account settings with real spend/booking summaries.
+- **Admin SaaS Dashboard (`AdminDashboardPage`, `AdminCharts`, `AdminEventsSection`)**: Role-gated workspace with a collapsible sidebar (`Overview`, `Event Management`, `Booking Management`, `Attendees`, `Analytics`, `Profile and Settings`, `Sign Out`), real KPI cards, Booking Trends & Category Distribution charts, paginated/filterable event & booking tables, and full event CRUD + seat replenishment modals.
 
 ---
 
@@ -48,9 +48,9 @@ event-ticket-booking-system/
 ├── frontend/                 # Vite + React + TypeScript + Tailwind SPA
 │   ├── src/
 │   │   ├── api/              # Typed fetch API client
-│   │   ├── components/       # Navbar, EventCard, SearchFilters, Modals
+│   │   ├── components/       # Navbar, EventCard, SearchFilters, Modals, SiteFooter, admin/
 │   │   ├── context/          # AuthContext
-│   │   ├── pages/            # Login, Register, Dashboard, MyBookings, AdminEvents
+│   │   ├── pages/            # Landing, Login, Register, Dashboard, MyBookings, Profile, AdminDashboard, AdminEvents
 │   │   └── types/            # Frontend TypeScript interfaces
 │   └── tests/                # Vitest + React Testing Library specs
 ├── docs/
@@ -141,7 +141,7 @@ npm run typecheck
 npm run build
 ```
 
-See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete test breakdown (74/74 tests passing, 93.08% backend line coverage).
+See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete test breakdown (84/84 tests passing, 93.42% backend line coverage).
 
 ---
 
@@ -152,6 +152,9 @@ See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete test breakdown (
 | `GET` | `/api/public/events` | Public | Read-only list of upcoming events for public landing browsing |
 | `POST` | `/api/auth/register` | Public | Register a new standard user (`role: 'user'`) |
 | `POST` | `/api/auth/login` | Public | Authenticate user and receive JWT |
+| `GET` | `/api/auth/me` | Protected | Fetch the authenticated user's profile |
+| `PATCH` | `/api/auth/me` | Protected | Update profile name or change password |
+| `GET` | `/api/admin/dashboard` | Admin | Fetch real KPI summary, trends, category breakdown, bookings, and attendees |
 | `GET` | `/api/events` | Protected | List all upcoming events (`dateTime > now`) |
 | `GET` | `/api/events/search` | Protected | Filter by `name`, `venue`, `category`, `startDate`, `endDate`, `minPrice`, `maxPrice` |
 | `GET` | `/api/events/:id` | Protected | Get single event details |

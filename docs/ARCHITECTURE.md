@@ -32,7 +32,10 @@ The application is structured as a modular full-stack TypeScript monorepo with a
   - **Services** (`src/services/`) enforce domain invariants (unique event codes, price snapshots, role rules, date validations).
   - **Repositories** (`src/repositories/`) encapsulate parameterized PostgreSQL queries, transactions, and row mapping.
 - **Dependency Inversion Principle (DIP)**:
-  - Services depend on async repository interfaces (`IUserRepository`, `IEventRepository`, `IBookingRepository`) in `src/repositories/interfaces.ts` rather than concrete PostgreSQL classes, enabling fast isolated unit tests alongside schema-isolated real PostgreSQL integration tests.
+  - Services depend on async repository interfaces (`IUserRepository`, `IEventRepository`, `IBookingRepository`, `IAdminRepository`) in `src/repositories/interfaces.ts` rather than concrete PostgreSQL classes, enabling fast isolated unit tests alongside schema-isolated real PostgreSQL integration tests.
+- **Role-Segmented Frontend Experiences**:
+  - **Attendee Interface**: Sticky `Navbar` with profile dropdown (`My Profile`, `My Bookings`, `Sign Out`) and upcoming booking alerts, `DashboardPage` with hero photography, category chips, sorting, and grid/list toggles, `MyBookingsPage` with status tabs (`Upcoming`, `Completed`, `Cancelled`), and `ProfilePage` (`/profile`) displaying real booking metrics and account settings backed by `GET`/`PATCH /api/auth/me`.
+  - **Admin SaaS Dashboard** (`AdminDashboardPage`, `AdminCharts`, `AdminEventsSection`): Collapsible sidebar workspace exposing `Overview`, `Event Management`, `Booking Management`, `Attendees`, `Analytics`, and `Profile and Settings` driven by real PostgreSQL aggregates from `GET /api/admin/dashboard`.
 - **Centralized Error Hierarchy** (`src/domain/errors.ts` + `src/middleware/error.middleware.ts`):
   - Typed domain exceptions (`ValidationError` 400, `UnauthorizedError` 401, `ForbiddenError` 403, `NotFoundError` 404, `ConflictError` 409) map deterministically to structured JSON error payloads without leaking stack traces.
 
