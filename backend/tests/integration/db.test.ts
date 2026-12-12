@@ -1,176 +1,145 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { createTestDatabase, type TestDbContext } from '../helpers/test-db';
 import { DatabaseManager } from '../../src/db/database';
 import { runMigrations } from '../../src/db/migrations';
 
-describe('Database Layer & Migrations (Persistent SQLite)', () => {
-  const tempDirs: string[] = [];
+describe('Database Layer & Migrations (PostgreSQL)', () => {
+  const contexts: TestDbContext[] = [];
 
-  function createTempDbPath(): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'etbs-db-test-'));
-    tempDirs.push(dir);
-    return path.join(dir, 'nested', 'booking.db');
-  }
-
-  afterEach(() => {
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop()!;
-      fs.rmSync(dir, { recursive: true, force: true });
+  afterEach(async () => {
+    while (contexts.length > 0) {
+      const ctx = contexts.pop()!;
+      await ctx.cleanup();
     }
   });
 
-  it('should reject :memory: database paths to enforce persistent storage', () => {
-    expect(() => new DatabaseManager(':memory:')).toThrow(/in-memory/i);
+  it('should reject non-postgres or empty connection URLs', () => {
+    expect(() => new DatabaseManager(':memory:')).toThrow(/PostgreSQL/i);
+    expect(() => new DatabaseManager('')).toThrow(/PostgreSQL/i);
   });
 
-  it('should create parent directories, enable foreign keys, and persist data to disk', () => {
-    const dbPath = createTempDbPath();
-    const manager = new DatabaseManager(dbPath);
-    runMigrations(manager.db);
+  it('should connect to PostgreSQL, run migrations, and persist rows across pool instances', async () => {
+    const ctx = await createTestDatabase();
+    contexts.push(ctx);
 
-    expect(fs.existsSync(dbPath)).toBe(true);
+    await ctx.dbManager.query(
+      `INSERT INTO users (id, name, email, password_hash, role) VALUES ($1, $2, $3, $4, $5)`,
+      ['u1', 'Alice', 'alice@example.com', 'hashed_pw', 'user']
+    );
 
-    const fkPragma = manager.db.pragma('foreign_keys', { simple: true });
-    expect(fkPragma).toBe(1);
-
-    // Insert a user and verify persistence across connection reopen
-    manager.db
-      .prepare(
-        `INSERT INTO users (id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)`
-      )
-      .run('u1', 'Alice', 'alice@example.com', 'hashed_pw', 'user');
-    manager.close();
-
-    const reopened = new DatabaseManager(dbPath);
-    const user = reopened.db.prepare(`SELECT * FROM users WHERE id = ?`).get('u1') as {
-      id: string;
-      email: string;
-      role: string;
-    };
-    expect(user).toBeDefined();
-    expect(user.email).toBe('alice@example.com');
-    expect(user.role).toBe('user');
-    reopened.close();
+    const secondConn = new DatabaseManager(ctx.databaseUrl, { schema: ctx.schema });
+    const res = await secondConn.query<{ id: string; email: string; role: string }>(
+      `SELECT id, email, role FROM users WHERE id = $1`,
+      ['u1']
+    );
+    expect(res.rows[0]).toEqual({
+      id: 'u1',
+      email: 'alice@example.com',
+      role: 'user',
+    });
+    await secondConn.close();
   });
 
-  it('should run migrations idempotently without losing existing rows', () => {
-    const dbPath = createTempDbPath();
-    const manager = new DatabaseManager(dbPath);
+  it('should run migrations idempotently without losing existing rows', async () => {
+    const ctx = await createTestDatabase();
+    contexts.push(ctx);
 
-    runMigrations(manager.db);
-    manager.db
-      .prepare(
-        `INSERT INTO users (id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)`
-      )
-      .run('u1', 'Admin', 'admin@example.com', 'hash', 'admin');
+    await ctx.dbManager.query(
+      `INSERT INTO users (id, name, email, password_hash, role) VALUES ($1, $2, $3, $4, $5)`,
+      ['u1', 'Admin', 'admin@example.com', 'hash', 'admin']
+    );
 
-    // Second migration run must not fail or clear rows
-    expect(() => runMigrations(manager.db)).not.toThrow();
-    const countRow = manager.db.prepare(`SELECT COUNT(*) as count FROM users`).get() as {
-      count: number;
-    };
-    expect(countRow.count).toBe(1);
-    manager.close();
+    await expect(runMigrations(ctx.dbManager)).resolves.not.toThrow();
+
+    const countRes = await ctx.dbManager.query<{ count: string }>(
+      `SELECT COUNT(*) as count FROM users`
+    );
+    expect(Number(countRes.rows[0].count)).toBe(1);
   });
 
-  it('should enforce table constraints (unique email, unique event_code, non-negative seats, valid booking status)', () => {
-    const dbPath = createTempDbPath();
-    const manager = new DatabaseManager(dbPath);
-    runMigrations(manager.db);
+  it('should enforce PostgreSQL constraints (case-insensitive email & event_code, non-negative seats, valid status)', async () => {
+    const ctx = await createTestDatabase();
+    contexts.push(ctx);
 
-    manager.db
-      .prepare(
-        `INSERT INTO users (id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)`
+    await ctx.dbManager.query(
+      `INSERT INTO users (id, name, email, password_hash, role) VALUES ($1, $2, $3, $4, $5)`,
+      ['u1', 'User One', 'user1@example.com', 'hash', 'user']
+    );
+
+    // Case-insensitive duplicate email rejected
+    await expect(
+      ctx.dbManager.query(
+        `INSERT INTO users (id, name, email, password_hash, role) VALUES ($1, $2, $3, $4, $5)`,
+        ['u2', 'User Two', 'USER1@example.com', 'hash', 'user']
       )
-      .run('u1', 'User One', 'user1@example.com', 'hash', 'user');
-
-    // Duplicate email rejected
-    expect(() =>
-      manager.db
-        .prepare(
-          `INSERT INTO users (id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)`
-        )
-        .run('u2', 'User Two', 'user1@example.com', 'hash', 'user')
-    ).toThrow();
+    ).rejects.toThrow();
 
     // Invalid role rejected
-    expect(() =>
-      manager.db
-        .prepare(
-          `INSERT INTO users (id, name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)`
-        )
-        .run('u3', 'Super', 'super@example.com', 'hash', 'superadmin')
-    ).toThrow();
+    await expect(
+      ctx.dbManager.query(
+        `INSERT INTO users (id, name, email, password_hash, role) VALUES ($1, $2, $3, $4, $5)`,
+        ['u3', 'Super', 'super@example.com', 'hash', 'superadmin']
+      )
+    ).rejects.toThrow();
 
     // Negative seats rejected
-    expect(() =>
-      manager.db
-        .prepare(
-          `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run('e1', 'EVT-001', 'Rock Night', 'Arena', 'concert', '2027-01-01T18:00:00.000Z', 50, -5)
-    ).toThrow();
-
-    // Valid event succeeds, duplicate event_code fails
-    manager.db
-      .prepare(
+    await expect(
+      ctx.dbManager.query(
         `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        ['e1', 'EVT-001', 'Rock Night', 'Arena', 'concert', '2027-01-01T18:00:00.000Z', 50, -5]
       )
-      .run('e1', 'EVT-001', 'Rock Night', 'Arena', 'concert', '2027-01-01T18:00:00.000Z', 50, 100);
+    ).rejects.toThrow();
 
-    expect(() =>
-      manager.db
-        .prepare(
-          `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run('e2', 'EVT-001', 'Jazz Night', 'Hall', 'concert', '2027-01-02T18:00:00.000Z', 40, 50)
-    ).toThrow();
+    // Valid event succeeds, case-insensitive duplicate event_code fails
+    await ctx.dbManager.query(
+      `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      ['e1', 'EVT-001', 'Rock Night', 'Arena', 'concert', '2027-01-01T18:00:00.000Z', 50, 100]
+    );
+
+    await expect(
+      ctx.dbManager.query(
+        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        ['e2', 'evt-001', 'Jazz Night', 'Hall', 'concert', '2027-01-02T18:00:00.000Z', 40, 50]
+      )
+    ).rejects.toThrow();
 
     // Invalid booking status rejected
-    expect(() =>
-      manager.db
-        .prepare(
-          `INSERT INTO bookings (id, user_id, event_id, tickets, total_price, status, booked_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run('b1', 'u1', 'e1', 2, 100, 'pending', '2026-12-12T10:00:00.000Z')
-    ).toThrow();
-
-    manager.close();
+    await expect(
+      ctx.dbManager.query(
+        `INSERT INTO bookings (id, user_id, event_id, tickets, total_price, status, booked_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        ['b1', 'u1', 'e1', 2, 100, 'pending', '2026-12-12T10:00:00.000Z']
+      )
+    ).rejects.toThrow();
   });
 
-  it('should roll back changes atomically when a transaction throws', () => {
-    const dbPath = createTempDbPath();
-    const manager = new DatabaseManager(dbPath);
-    runMigrations(manager.db);
+  it('should roll back changes atomically when a transaction rejects', async () => {
+    const ctx = await createTestDatabase();
+    contexts.push(ctx);
 
-    manager.db
-      .prepare(
-        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run('e1', 'EVT-100', 'Conf', 'Center', 'conference', '2027-05-01T09:00:00.000Z', 120, 10);
+    await ctx.dbManager.query(
+      `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      ['e1', 'EVT-100', 'Conf', 'Center', 'conference', '2027-05-01T09:00:00.000Z', 120, 10]
+    );
 
-    expect(() =>
-      manager.runInTransaction(() => {
-        manager.db
-          .prepare(`UPDATE events SET seats_available = seats_available - 3 WHERE id = ?`)
-          .run('e1');
+    await expect(
+      ctx.dbManager.runInTransaction(async (client) => {
+        await client.query(
+          `UPDATE events SET seats_available = seats_available - 3 WHERE id = $1`,
+          ['e1']
+        );
         throw new Error('Simulated crash mid-transaction');
       })
-    ).toThrow('Simulated crash mid-transaction');
+    ).rejects.toThrow('Simulated crash mid-transaction');
 
-    const row = manager.db
-      .prepare(`SELECT seats_available FROM events WHERE id = ?`)
-      .get('e1') as { seats_available: number };
-    expect(row.seats_available).toBe(10);
-
-    manager.close();
+    const res = await ctx.dbManager.query<{ seats_available: number }>(
+      `SELECT seats_available FROM events WHERE id = $1`,
+      ['e1']
+    );
+    expect(res.rows[0].seats_available).toBe(10);
   });
 });
-

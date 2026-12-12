@@ -37,12 +37,12 @@ describe('Domain Error Hierarchy', () => {
   });
 });
 
-describe('Environment Configuration Loader', () => {
-  it('should load valid configuration with defaults in development/test', () => {
+describe('Environment Configuration Loader (PostgreSQL)', () => {
+  it('should load valid configuration with PostgreSQL DATABASE_URL', () => {
     const config = loadConfig({
       NODE_ENV: 'test',
       PORT: '4500',
-      DATABASE_PATH: './data/test.db',
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/event_booking',
       JWT_SECRET: 'super-secret-test-key-at-least-32-chars',
       JWT_EXPIRES_IN: '12h',
       CORS_ORIGIN: 'http://localhost:5173',
@@ -50,7 +50,7 @@ describe('Environment Configuration Loader', () => {
 
     expect(config.port).toBe(4500);
     expect(config.nodeEnv).toBe('test');
-    expect(config.databasePath).toBe('./data/test.db');
+    expect(config.databaseUrl).toBe('postgresql://postgres:postgres@localhost:5433/event_booking');
     expect(config.jwtSecret).toBe('super-secret-test-key-at-least-32-chars');
     expect(config.jwtExpiresIn).toBe('12h');
     expect(config.corsOrigin).toBe('http://localhost:5173');
@@ -61,6 +61,7 @@ describe('Environment Configuration Loader', () => {
       loadConfig({
         NODE_ENV: 'development',
         PORT: 'not-a-port',
+        DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/event_booking',
         JWT_SECRET: 'super-secret-test-key-at-least-32-chars',
       })
     ).toThrow(/PORT/i);
@@ -71,21 +72,29 @@ describe('Environment Configuration Loader', () => {
       loadConfig({
         NODE_ENV: 'production',
         PORT: '4000',
-        DATABASE_PATH: './data/prod.db',
+        DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/event_booking',
         JWT_SECRET: 'short',
       })
     ).toThrow(/JWT_SECRET/i);
   });
 
-  it('should reject in-memory database configuration', () => {
+  it('should reject invalid or in-memory database configuration', () => {
     expect(() =>
       loadConfig({
         NODE_ENV: 'development',
         PORT: '4000',
-        DATABASE_PATH: ':memory:',
+        DATABASE_URL: ':memory:',
         JWT_SECRET: 'super-secret-test-key-at-least-32-chars',
       })
-    ).toThrow(/in-memory/i);
+    ).toThrow(/DATABASE_URL/i);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'development',
+        PORT: '4000',
+        DATABASE_URL: 'sqlite://./local.db',
+        JWT_SECRET: 'super-secret-test-key-at-least-32-chars',
+      })
+    ).toThrow(/DATABASE_URL/i);
   });
 });
-

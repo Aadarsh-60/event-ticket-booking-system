@@ -1,34 +1,50 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import crypto from 'node:crypto';
+import { Pool } from 'pg';
 import { DatabaseManager } from '../../src/db/database';
 import { runMigrations } from '../../src/db/migrations';
 
 export interface TestDbContext {
   dbManager: DatabaseManager;
-  dbPath: string;
-  cleanup: () => void;
+  databaseUrl: string;
+  schema: string;
+  cleanup: () => Promise<void>;
 }
 
+const DEFAULT_TEST_DB_URL =
+  process.env.TEST_DATABASE_URL ??
+  process.env.DATABASE_URL ??
+  'postgresql://postgres:postgres@localhost:5433/event_booking';
+
 /**
- * Provisions an isolated temporary file-based SQLite database for a test suite.
+ * Provisions an isolated PostgreSQL schema for a test suite so parallel Vitest
+ * workers run against a real PostgreSQL instance without interfering with one another.
  */
-export function createTestDatabase(): TestDbContext {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'etbs-test-'));
-  const dbPath = path.join(dir, 'test.db');
-  const dbManager = new DatabaseManager(dbPath);
-  runMigrations(dbManager.db);
+export async function createTestDatabase(): Promise<TestDbContext> {
+  const schema = `test_${crypto.randomUUID().replace(/-/g, '')}`;
+  const adminPool = new Pool({ connectionString: DEFAULT_TEST_DB_URL });
+
+  await adminPool.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+  await adminPool.end();
+
+  const dbManager = new DatabaseManager(DEFAULT_TEST_DB_URL, { schema });
+  await runMigrations(dbManager);
 
   return {
     dbManager,
-    dbPath,
-    cleanup: () => {
+    databaseUrl: DEFAULT_TEST_DB_URL,
+    schema,
+    cleanup: async () => {
       try {
-        dbManager.close();
+        await dbManager.close();
       } catch {
-        // Ignore if already closed by test
+        // Ignore if already closed
       }
-      fs.rmSync(dir, { recursive: true, force: true });
+      const dropPool = new Pool({ connectionString: DEFAULT_TEST_DB_URL });
+      try {
+        await dropPool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await dropPool.end();
+      }
     },
   };
 }
