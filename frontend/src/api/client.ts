@@ -168,3 +168,8 @@ export async function cancelBooking(
   );
 }
 
+
+export async function fetchPublicEvents(): Promise<EventItem[]> {
+  const data = await request<{ events: EventItem[] }>('/public/events');
+  return data.events;
+}

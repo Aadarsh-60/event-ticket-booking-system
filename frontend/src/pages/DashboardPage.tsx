@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { CalendarSearch, CheckCircle2, Sparkles } from 'lucide-react';
 import { bookTickets, fetchEvents, searchEvents } from '../api/client';
 import { BookingModal } from '../components/BookingModal';
@@ -7,6 +8,8 @@ import { SearchFilters } from '../components/SearchFilters';
 import type { EventItem, EventSearchParams } from '../types';
 
 export function DashboardPage() {
+  const { search } = useLocation();
+  const navigate = useNavigate();
   const [events, setEvents] = useState<EventItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +32,15 @@ export function DashboardPage() {
   useEffect(() => {
     void loadAllEvents();
   }, [loadAllEvents]);
+
+  useEffect(() => {
+    const eventId = new URLSearchParams(search).get('event');
+    if (!eventId || loading || error) return;
+    const event = events.find(e => e.id === eventId && e.seatsAvailable > 0 && new Date(e.dateTime) > new Date());
+    if (event) setSelectedEvent(event);
+    else setToast('This event is no longer available for booking.');
+    navigate('/', { replace: true });
+  }, [search, loading, error, events, navigate]);
 
   async function handleSearch(params: EventSearchParams) {
     setLoading(true);
