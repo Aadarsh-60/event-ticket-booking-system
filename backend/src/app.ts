@@ -63,6 +63,16 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
   const eventController = new EventController(eventService);
   const bookingController = new BookingController(bookingService);
 
+  // Public read-only upcoming events catalog for unauthenticated landing page browsing
+  app.get('/api/public/events', async (_req, res, next) => {
+    try {
+      const events = await eventService.getUpcomingEvents(false);
+      res.status(200).json({ events });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use('/api/auth', createAuthRouter(authController));
   app.use('/api/events', createEventBookingRouter(bookingController, authMiddleware));
   app.use('/api/events', createEventRouter(eventController, authMiddleware));
