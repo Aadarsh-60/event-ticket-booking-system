@@ -88,6 +88,24 @@ describe('App Health, 404 & Query Validation (Integration)', () => {
       .set('Origin', 'http://localhost:5173');
     expect(allowedCors.headers['access-control-allow-origin']).toBe('http://localhost:5173');
 
+    const trailingSlashCorsApp = createApp({
+      dbManager: dbCtx.dbManager,
+      config: loadConfig({
+        NODE_ENV: 'test',
+        PORT: '4000',
+        DATABASE_URL: dbCtx.databaseUrl,
+        JWT_SECRET: 'integration-test-jwt-secret-at-least-32-chars',
+        JWT_EXPIRES_IN: '1h',
+        CORS_ORIGIN: ' https://eventpass.vercel.app/ , http://localhost:5173/ ',
+      }),
+    });
+    const normalizedCors = await request(trailingSlashCorsApp)
+      .get('/api/health')
+      .set('Origin', 'https://eventpass.vercel.app');
+    expect(normalizedCors.headers['access-control-allow-origin']).toBe(
+      'https://eventpass.vercel.app'
+    );
+
     const blockedCors = await request(app)
       .get('/api/health')
       .set('Origin', 'https://evil.example.com');

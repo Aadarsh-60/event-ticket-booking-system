@@ -44,15 +44,27 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
   app.use(createRequestContextMiddleware(config.nodeEnv));
   app.use(helmet());
 
+  const normalizeOrigin = (rawOrigin: string): string => {
+    const trimmed = rawOrigin.trim();
+    if (!trimmed) {
+      return '';
+    }
+    try {
+      return new URL(trimmed).origin;
+    } catch {
+      return trimmed.replace(/\/+$/, '');
+    }
+  };
+
   const allowedOrigins = config.corsOrigin
     .split(',')
-    .map((origin) => origin.trim())
+    .map(normalizeOrigin)
     .filter(Boolean);
 
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
+        if (!origin || allowedOrigins.includes(normalizeOrigin(origin))) {
           callback(null, true);
           return;
         }

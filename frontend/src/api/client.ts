@@ -9,7 +9,19 @@ import type {
   UserProfile,
 } from '../types';
 
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || '/api';
+/**
+ * Normalizes VITE_API_URL so either a host root ("https://api.example.com") or an explicit
+ * "/api" base URL ("https://api.example.com/api/") resolves cleanly without double slashes.
+ */
+export function normalizeApiBase(raw?: string): string {
+  const trimmed = raw?.trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return '/api';
+  }
+  return trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
+}
+
+const API_BASE = normalizeApiBase(import.meta.env.VITE_API_URL as string | undefined);
 
 const LEGACY_TOKEN_STORAGE_KEY = 'etbs_auth_token';
 const LEGACY_USER_STORAGE_KEY = 'etbs_auth_user';
@@ -57,9 +69,27 @@ export class ApiError extends Error {
 
   constructor(status: number, code: string, message: string) {
     super(message);
+    this.name = 'ApiError';
     this.status = status;
     this.code = code;
   }
+}
+
+async function parseJsonPayload<T>(response: Response): Promise<T> {
+  if (response.status === 204 || response.headers.get('content-length') === '0') {
+    return null as T;
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new ApiError(
+      response.status,
+      'INVALID_API_RESPONSE',
+      'Received unexpected non-JSON response from API. Verify VITE_API_URL points to the backend /api endpoint.'
+    );
+  }
+
+  return (await response.json()) as T;
 }
 
 async function parseErrorResponse(response: Response): Promise<ApiError> {
@@ -99,7 +129,7 @@ async function executeRefreshRequest(): Promise<AuthResponse> {
     throw await parseErrorResponse(response);
   }
 
-  const raw = (await response.json()) as AuthResponse;
+  const raw = await parseJsonPayload<AuthResponse>(response);
   const normalized = normalizeAuthPayload(raw);
 
   // If the user logged out or switched accounts while refresh was in flight, discard stale result.
@@ -169,8 +199,7 @@ async function request<T>(
     throw await parseErrorResponse(response);
   }
 
-  const isJson = response.headers.get('content-type')?.includes('application/json');
-  return (isJson ? await response.json() : null) as T;
+  return parseJsonPayload<T>(response);
 }
 
 export async function loginApi(email: string, password: string): Promise<AuthResponse> {

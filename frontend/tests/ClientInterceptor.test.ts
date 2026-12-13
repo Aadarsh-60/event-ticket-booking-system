@@ -202,5 +202,49 @@ describe('API Client Interceptor & In-Memory Token Store', () => {
     expect(api.getAccessToken()).toBeNull();
     expect(expiredHandler).toHaveBeenCalledTimes(1);
   });
+
+  it('normalizes VITE_API_URL values with missing /api suffix or trailing slashes', () => {
+    expect(api.normalizeApiBase(undefined)).toBe('/api');
+    expect(api.normalizeApiBase('')).toBe('/api');
+    expect(api.normalizeApiBase('   ')).toBe('/api');
+    expect(api.normalizeApiBase('https://eventpass-api.onrender.com')).toBe(
+      'https://eventpass-api.onrender.com/api'
+    );
+    expect(api.normalizeApiBase('https://eventpass-api.onrender.com/')).toBe(
+      'https://eventpass-api.onrender.com/api'
+    );
+    expect(api.normalizeApiBase('https://eventpass-api.onrender.com/api/')).toBe(
+      'https://eventpass-api.onrender.com/api'
+    );
+    expect(api.normalizeApiBase('/api/')).toBe('/api');
+  });
+
+  it('throws a clear ApiError when an API endpoint returns 200 text/html (SPA fallback misconfiguration)', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response('<!doctype html><html><body>SPA</body></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })
+    );
+
+    await expect(api.loginApi('alice@example.com', 'Password@123')).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'INVALID_API_RESPONSE',
+      status: 200,
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response('<!doctype html><html><body>SPA</body></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })
+    );
+
+    await expect(api.refreshSessionApi()).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'INVALID_API_RESPONSE',
+      status: 200,
+    });
+  });
 });
 
