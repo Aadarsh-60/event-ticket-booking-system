@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Ticket, UserPlus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Mail, Ticket, User } from 'lucide-react';
+import { AuthPasswordField, AuthSplitLayout } from '../components/AuthSplitLayout';
 import { useAuth } from '../context/AuthContext';
 
 export function RegisterPage() {
@@ -11,13 +12,29 @@ export function RegisterPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+
+    const trimmedName = name.trim();
+    if (trimmedName.length < 2) {
+      setError('Full name must be at least 2 characters.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+
     try {
-      await register(name, email, password);
+      await register(trimmedName, email.trim(), password);
       navigate(`/${search}`, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to register');
@@ -25,26 +42,34 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="flex min-h-[calc(100vh-65px)] flex-col items-center justify-center bg-gradient-to-br from-[#0c0d22] via-[#17163b] to-[#11132e] px-4 py-12">
-      <div className="mb-5 w-full max-w-md">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-200 transition-colors hover:text-white"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to EventPass
-        </Link>
-      </div>
-
-      <div className="w-full max-w-md rounded-3xl border border-slate-200/80 bg-white p-7 text-slate-900 shadow-2xl sm:p-8">
-        <div className="mb-6 flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-md shadow-indigo-600/25">
-            <Ticket className="h-6 w-6" />
-          </span>
-          <div>
-            <h1 className="text-2xl font-extrabold text-slate-900">Create Account</h1>
-            <p className="text-sm text-slate-500">Join EventPass and reserve seats in seconds</p>
+    <AuthSplitLayout
+      backgroundSrc="/images/auth-register-bg.webp"
+      badgeText="BOOK • ATTEND • EXPERIENCE"
+      headline="Great experiences start here."
+      subtitle="Create your EventPass account, discover exciting events, and book your tickets in seconds."
+    >
+      <div className="w-full max-w-[440px] rounded-2xl border border-slate-200 bg-white p-7 text-slate-900 shadow-lg sm:p-8">
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white">
+              <Ticket className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <span className="text-lg font-bold tracking-tight text-slate-900">EventPass</span>
           </div>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 transition-colors hover:text-indigo-700"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Back to Home</span>
+          </Link>
+        </div>
+
+        <div className="mb-5">
+          <h2 className="text-2xl font-bold tracking-tight text-slate-900">Create your account</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Join EventPass and start booking unforgettable events.
+          </p>
         </div>
 
         {error && (
@@ -61,68 +86,84 @@ export function RegisterPage() {
             <label htmlFor="register-name" className="mb-1.5 block text-sm font-medium text-slate-700">
               Full Name
             </label>
-            <input
-              id="register-name"
-              type="text"
-              required
-              minLength={2}
-              placeholder="Your full name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-            />
+            <div className="relative">
+              <User
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                id="register-name"
+                type="text"
+                required
+                minLength={2}
+                autoComplete="name"
+                placeholder="Enter your full name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/15"
+              />
+            </div>
           </div>
 
           <div>
             <label htmlFor="register-email" className="mb-1.5 block text-sm font-medium text-slate-700">
               Email Address
             </label>
-            <input
-              id="register-email"
-              type="email"
-              required
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-            />
+            <div className="relative">
+              <Mail
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                id="register-email"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/15"
+              />
+            </div>
           </div>
 
-          <div>
-            <label htmlFor="register-password" className="mb-1.5 block text-sm font-medium text-slate-700">
-              Password (min. 8 characters)
-            </label>
-            <input
-              id="register-password"
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-            />
-          </div>
+          <AuthPasswordField
+            id="register-password"
+            label="Password"
+            value={password}
+            onChange={setPassword}
+            placeholder="Create a password"
+            autoComplete="new-password"
+            minLength={8}
+          />
+
+          <AuthPasswordField
+            id="register-confirm-password"
+            label="Confirm Password"
+            value={confirmPassword}
+            onChange={setConfirmPassword}
+            placeholder="Confirm your password"
+            autoComplete="new-password"
+            minLength={8}
+          />
 
           <button
             type="submit"
             disabled={isLoading}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-sm shadow-indigo-600/25 transition-colors hover:bg-indigo-700 disabled:opacity-60"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-60"
           >
-            <UserPlus className="h-4 w-4" />
-            {isLoading ? 'Creating account...' : 'Create Account'}
+            <span>{isLoading ? 'Creating account...' : 'Create Account'}</span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </form>
 
-        <p className="mt-6 text-center text-sm text-slate-600">
+        <p className="mt-5 text-center text-sm text-slate-600">
           Already have an account?{' '}
           <Link to={`/login${search}`} className="font-semibold text-indigo-600 hover:text-indigo-700">
-            Sign in
+            Sign In
           </Link>
         </p>
       </div>
-    </div>
+    </AuthSplitLayout>
   );
 }
