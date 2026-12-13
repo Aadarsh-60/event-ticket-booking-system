@@ -12,7 +12,12 @@ function createMockEventRepo(): IEventRepository {
         throw new ConflictError(`Event code "${input.eventCode}" already exists`);
       }
       const now = new Date().toISOString();
-      const created: EventEntity = { ...input, createdAt: now, updatedAt: now };
+      const created: EventEntity = {
+        ...input,
+        status: input.status ?? 'scheduled',
+        createdAt: now,
+        updatedAt: now,
+      };
       events.push(created);
       return created;
     }),

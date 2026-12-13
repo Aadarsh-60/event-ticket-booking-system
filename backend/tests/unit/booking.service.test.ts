@@ -118,7 +118,9 @@ describe('BookingService (Unit Tests)', () => {
     category: 'concert',
     dateTime: '2028-05-01T19:00:00.000Z',
     ticketPrice: 49.99,
+    totalSeats: 10,
     seatsAvailable: 10,
+    status: 'scheduled',
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
   };

@@ -82,27 +82,58 @@ describe('Database Layer & Migrations (PostgreSQL)', () => {
       )
     ).rejects.toThrow();
 
-    // Negative seats rejected
+    // Active status & token_version defaults enforced on users
+    const userDefaults = await ctx.dbManager.query<{ is_active: boolean; token_version: number }>(
+      `SELECT is_active, token_version FROM users WHERE id = 'u1'`
+    );
+    expect(userDefaults.rows[0]).toEqual({ is_active: true, token_version: 0 });
+
+    // Negative seats or zero total_seats rejected
     await expect(
       ctx.dbManager.query(
-        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        ['e1', 'EVT-001', 'Rock Night', 'Arena', 'concert', '2027-01-01T18:00:00.000Z', 50, -5]
+        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, total_seats, seats_available)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        ['e1', 'EVT-001', 'Rock Night', 'Arena', 'concert', '2027-01-01T18:00:00.000Z', 50, 10, -5]
       )
     ).rejects.toThrow();
 
-    // Valid event succeeds, case-insensitive duplicate event_code fails
+    await expect(
+      ctx.dbManager.query(
+        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, total_seats, seats_available)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        ['e0', 'EVT-000', 'Empty Cap', 'Arena', 'concert', '2027-01-01T18:00:00.000Z', 50, 0, 0]
+      )
+    ).rejects.toThrow();
+
+    // Available seats cannot exceed total capacity (prevents double-cancel seat bloat at DB level)
+    await expect(
+      ctx.dbManager.query(
+        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, total_seats, seats_available)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        ['e-over', 'EVT-OVER', 'Overflow', 'Arena', 'concert', '2027-01-01T18:00:00.000Z', 50, 50, 60]
+      )
+    ).rejects.toThrow();
+
+    // Valid event succeeds, case-insensitive duplicate event_code fails, invalid event status fails
     await ctx.dbManager.query(
-      `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      ['e1', 'EVT-001', 'Rock Night', 'Arena', 'concert', '2027-01-01T18:00:00.000Z', 50, 100]
+      `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, total_seats, seats_available)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      ['e1', 'EVT-001', 'Rock Night', 'Arena', 'concert', '2027-01-01T18:00:00.000Z', 50, 100, 100]
     );
 
     await expect(
       ctx.dbManager.query(
-        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        ['e2', 'evt-001', 'Jazz Night', 'Hall', 'concert', '2027-01-02T18:00:00.000Z', 40, 50]
+        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, total_seats, seats_available)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        ['e2', 'evt-001', 'Jazz Night', 'Hall', 'concert', '2027-01-02T18:00:00.000Z', 40, 50, 50]
+      )
+    ).rejects.toThrow();
+
+    await expect(
+      ctx.dbManager.query(
+        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, total_seats, seats_available, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        ['e-bad-status', 'EVT-BAD', 'Bad Status', 'Hall', 'concert', '2027-01-02T18:00:00.000Z', 40, 50, 50, 'archived']
       )
     ).rejects.toThrow();
 
@@ -114,6 +145,22 @@ describe('Database Layer & Migrations (PostgreSQL)', () => {
         ['b1', 'u1', 'e1', 2, 100, 'pending', '2026-12-12T10:00:00.000Z']
       )
     ).rejects.toThrow();
+
+    // Confirmed booking prevents physical event deletion (ON DELETE RESTRICT preserves booking ledger)
+    await ctx.dbManager.query(
+      `INSERT INTO bookings (id, user_id, event_id, tickets, total_price, status, booked_at)
+       VALUES ($1, $2, $3, $4, $5, 'confirmed', $6)`,
+      ['b-keep', 'u1', 'e1', 2, 100, '2026-12-12T10:00:00.000Z']
+    );
+    await expect(
+      ctx.dbManager.query(`DELETE FROM events WHERE id = 'e1'`)
+    ).rejects.toThrow();
+  });
+
+  it('should support health ping check on active pool and close cleanly', async () => {
+    const ctx = await createTestDatabase();
+    contexts.push(ctx);
+    await expect(ctx.dbManager.ping()).resolves.toBeUndefined();
   });
 
   it('should roll back changes atomically when a transaction rejects', async () => {
@@ -121,9 +168,9 @@ describe('Database Layer & Migrations (PostgreSQL)', () => {
     contexts.push(ctx);
 
     await ctx.dbManager.query(
-      `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      ['e1', 'EVT-100', 'Conf', 'Center', 'conference', '2027-05-01T09:00:00.000Z', 120, 10]
+      `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, total_seats, seats_available)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      ['e1', 'EVT-100', 'Conf', 'Center', 'conference', '2027-05-01T09:00:00.000Z', 120, 10, 10]
     );
 
     await expect(

@@ -26,8 +26,8 @@ export class PostgresEventRepository implements IEventRepository {
   public async create(input: CreateEventInput): Promise<EventEntity> {
     try {
       const result = await this.dbManager.query<EventRow>(
-        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, total_seats, seats_available, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          RETURNING ${EVENT_SELECT_COLUMNS}`,
         [
           input.id,
@@ -37,7 +37,9 @@ export class PostgresEventRepository implements IEventRepository {
           input.category,
           input.dateTime,
           input.ticketPrice,
+          input.totalSeats,
           input.seatsAvailable,
+          input.status ?? 'scheduled',
         ]
       );
       return mapEventRow(result.rows[0]);

@@ -46,4 +46,30 @@ describe('Database Seeder (Integration)', () => {
     expect(secondResult.eventsCreated).toBe(0);
     expect(await eventRepo.findUpcoming(new Date().toISOString())).toHaveLength(upcoming.length);
   });
+
+  it('should not seed hardcoded demo accounts in production and should require explicit admin password', async () => {
+    await expect(
+      seedDatabase(dbCtx.dbManager, {
+        nodeEnv: 'production',
+        saltRounds: 4,
+      })
+    ).rejects.toThrow(/ADMIN_PASSWORD/i);
+
+    const prodResult = await seedDatabase(dbCtx.dbManager, {
+      nodeEnv: 'production',
+      adminName: 'Prod Admin',
+      adminEmail: 'ops@eventpass.example',
+      adminPassword: 'ProdStrongPassword99!',
+      saltRounds: 4,
+    });
+
+    expect(prodResult.adminCreated).toBe(true);
+    expect(prodResult.demoUserCreated).toBe(false);
+    expect(prodResult.eventsCreated).toBe(0);
+
+    const userRepo = new PostgresUserRepository(dbCtx.dbManager);
+    expect(await userRepo.findByEmail('demo@eventbooking.local')).toBeNull();
+    const opsAdmin = await userRepo.findByEmail('ops@eventpass.example');
+    expect(opsAdmin?.role).toBe('admin');
+  });
 });

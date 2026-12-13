@@ -3,6 +3,7 @@ import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg
 export interface DatabaseManagerOptions {
   schema?: string;
   maxConnections?: number;
+  statementTimeoutMs?: number;
 }
 
 const SAFE_SCHEMA_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
@@ -28,7 +29,24 @@ export class DatabaseManager {
     this.pool = new Pool({
       connectionString: trimmed,
       max: options.maxConnections ?? 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+      statement_timeout: options.statementTimeoutMs ?? 15_000,
       ...(options.schema ? { options: `-c search_path=${options.schema},public` } : {}),
+    });
+
+    // Prevent unhandled pool-level idle client errors from crashing the Node process.
+    this.pool.on('error', (err) => {
+      if (process.env.NODE_ENV !== 'test') {
+        console.error(
+          JSON.stringify({
+            timestamp: new Date().toISOString(),
+            level: 'error',
+            message: 'Unexpected PostgreSQL pool error',
+            error: err.message,
+          })
+        );
+      }
     });
   }
 
@@ -39,22 +57,31 @@ export class DatabaseManager {
     return this.pool.query<T>(text, params);
   }
 
+  public async ping(): Promise<void> {
+    await this.pool.query('SELECT 1');
+  }
+
   /**
    * Executes an asynchronous unit of work inside a PostgreSQL transaction.
-   * Automatically commits on success and rolls back on any error.
+   * Preserves the primary error if rollback fails and destroys broken clients.
    */
   public async runInTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
+    let destroyClient = false;
     try {
       await client.query('BEGIN');
       const result = await work(client);
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK');
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        destroyClient = true;
+      }
       throw error;
     } finally {
-      client.release();
+      client.release(destroyClient);
     }
   }
 

@@ -53,10 +53,10 @@ describe('App Health, 404 & Query Validation (Integration)', () => {
 
   it('should serve upcoming events on public GET /api/public/events without exposing past events', async () => {
     await dbCtx.dbManager.query(
-      `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, seats_available)
+      `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, total_seats, seats_available)
        VALUES
-         ('pub-future', 'PUB-FUT', 'Upcoming Music Fest', 'Central Park', 'concert', '2099-05-01T18:00:00.000Z', 55, 100),
-         ('pub-past', 'PUB-PAST', 'Old Music Fest', 'Old Arena', 'concert', '2020-01-01T18:00:00.000Z', 30, 50)`
+         ('pub-future', 'PUB-FUT', 'Upcoming Music Fest', 'Central Park', 'concert', '2099-05-01T18:00:00.000Z', 55, 100, 100),
+         ('pub-past', 'PUB-PAST', 'Old Music Fest', 'Old Arena', 'concert', '2020-01-01T18:00:00.000Z', 30, 50, 50)`
     );
 
     const res = await request(app).get('/api/public/events');

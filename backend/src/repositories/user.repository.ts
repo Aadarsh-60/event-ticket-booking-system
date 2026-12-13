@@ -6,7 +6,12 @@ import type {
   IUserRepository,
   UpdateUserProfileInput,
 } from './interfaces';
-import { isPgUniqueViolation, mapUserRow, type UserRow } from './mappers';
+import {
+  isPgUniqueViolation,
+  mapUserRow,
+  USER_SELECT_COLUMNS,
+  type UserRow,
+} from './mappers';
 
 export class PostgresUserRepository implements IUserRepository {
   constructor(private readonly dbManager: DatabaseManager) {}
@@ -17,7 +22,7 @@ export class PostgresUserRepository implements IUserRepository {
       const result = await this.dbManager.query<UserRow>(
         `INSERT INTO users (id, name, email, password_hash, role)
          VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, name, email, password_hash, role, created_at`,
+         RETURNING ${USER_SELECT_COLUMNS}`,
         [input.id, input.name.trim(), normalizedEmail, input.passwordHash, input.role]
       );
       return mapUserRow(result.rows[0]);
@@ -31,7 +36,7 @@ export class PostgresUserRepository implements IUserRepository {
 
   public async findByEmail(email: string): Promise<User | null> {
     const result = await this.dbManager.query<UserRow>(
-      `SELECT id, name, email, password_hash, role, created_at
+      `SELECT ${USER_SELECT_COLUMNS}
        FROM users
        WHERE LOWER(email) = LOWER($1)`,
       [email.trim()]
@@ -41,7 +46,7 @@ export class PostgresUserRepository implements IUserRepository {
 
   public async findById(id: string): Promise<User | null> {
     const result = await this.dbManager.query<UserRow>(
-      `SELECT id, name, email, password_hash, role, created_at
+      `SELECT ${USER_SELECT_COLUMNS}
        FROM users
        WHERE id = $1`,
       [id]
@@ -54,7 +59,7 @@ export class PostgresUserRepository implements IUserRepository {
     patch: UpdateUserProfileInput
   ): Promise<User | null> {
     const assignments: string[] = [];
-    const params: string[] = [];
+    const params: Array<string | boolean> = [];
 
     if (patch.name !== undefined) {
       params.push(patch.name.trim());
@@ -64,11 +69,19 @@ export class PostgresUserRepository implements IUserRepository {
       params.push(patch.passwordHash);
       assignments.push(`password_hash = $${params.length}`);
     }
+    if (patch.isActive !== undefined) {
+      params.push(patch.isActive);
+      assignments.push(`is_active = $${params.length}`);
+    }
+    if (patch.incrementTokenVersion) {
+      assignments.push(`token_version = token_version + 1`);
+    }
 
     if (assignments.length === 0) {
       return this.findById(id);
     }
 
+    assignments.push('updated_at = NOW()');
     params.push(id);
     const idParam = `$${params.length}`;
 
@@ -76,9 +89,19 @@ export class PostgresUserRepository implements IUserRepository {
       `UPDATE users
        SET ${assignments.join(', ')}
        WHERE id = ${idParam}
-       RETURNING id, name, email, password_hash, role, created_at`,
+       RETURNING ${USER_SELECT_COLUMNS}`,
       params
     );
     return result.rows[0] ? mapUserRow(result.rows[0]) : null;
+  }
+
+  public async incrementTokenVersion(id: string): Promise<boolean> {
+    const result = await this.dbManager.query(
+      `UPDATE users
+       SET token_version = token_version + 1, updated_at = NOW()
+       WHERE id = $1`,
+      [id]
+    );
+    return (result.rowCount ?? 0) > 0;
   }
 }

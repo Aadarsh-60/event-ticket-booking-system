@@ -52,7 +52,9 @@ export class EventService {
       category: dto.category.trim().toLowerCase(),
       dateTime: normalizeIsoTimestamp(dto.dateTime),
       ticketPrice: Number(dto.ticketPrice.toFixed(2)),
+      totalSeats: dto.seatsAvailable,
       seatsAvailable: dto.seatsAvailable,
+      status: 'scheduled',
     });
   }
 

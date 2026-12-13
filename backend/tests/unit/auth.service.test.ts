@@ -11,10 +11,14 @@ function createMockUserRepo(): IUserRepository {
       if (users.some((u) => u.email.toLowerCase() === input.email.toLowerCase())) {
         throw new ConflictError('An account with this email already exists');
       }
+      const now = new Date().toISOString();
       const created: User = {
         ...input,
         email: input.email.toLowerCase(),
-        createdAt: new Date().toISOString(),
+        isActive: true,
+        tokenVersion: 0,
+        createdAt: now,
+        updatedAt: now,
       };
       users.push(created);
       return created;
@@ -30,7 +34,16 @@ function createMockUserRepo(): IUserRepository {
       if (idx === -1) return null;
       if (patch.name !== undefined) users[idx].name = patch.name;
       if (patch.passwordHash !== undefined) users[idx].passwordHash = patch.passwordHash;
+      if (patch.isActive !== undefined) users[idx].isActive = patch.isActive;
+      if (patch.incrementTokenVersion) users[idx].tokenVersion += 1;
+      users[idx].updatedAt = new Date().toISOString();
       return users[idx];
+    }),
+    incrementTokenVersion: vi.fn(async (id) => {
+      const user = users.find((u) => u.id === id);
+      if (!user) return false;
+      user.tokenVersion += 1;
+      return true;
     }),
   };
 }

@@ -95,7 +95,9 @@ export class PostgresBookingRepository implements IBookingRepository {
     return this.dbManager.runInTransaction(async (client) => {
       const result = await client.query<EventRow>(
         `UPDATE events
-         SET seats_available = seats_available + $1, updated_at = $2
+         SET total_seats = total_seats + $1,
+             seats_available = seats_available + $1,
+             updated_at = $2
          WHERE id = $3
          RETURNING ${EVENT_SELECT_COLUMNS}`,
         [seats, nowIso, eventId]

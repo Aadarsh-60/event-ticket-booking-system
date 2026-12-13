@@ -2,6 +2,7 @@ import type {
   BookingEntity,
   BookingStatus,
   EventEntity,
+  EventStatus,
   User,
   UserRole,
 } from '../domain/types';
@@ -12,7 +13,10 @@ export interface UserRow {
   email: string;
   password_hash: string;
   role: UserRole;
+  is_active: boolean;
+  token_version: number;
   created_at: Date | string;
+  updated_at: Date | string;
 }
 
 export interface EventRow {
@@ -23,7 +27,9 @@ export interface EventRow {
   category: string;
   date_time: Date | string;
   ticket_price: number | string;
+  total_seats: number;
   seats_available: number;
+  status: EventStatus;
   created_at: Date | string;
   updated_at: Date | string;
 }
@@ -39,8 +45,12 @@ export interface BookingRow {
   cancelled_at: Date | string | null;
 }
 
+export const USER_SELECT_COLUMNS = `
+  id, name, email, password_hash, role, is_active, token_version, created_at, updated_at
+`;
+
 export const EVENT_SELECT_COLUMNS = `
-  id, event_code, name, venue, category, date_time, ticket_price, seats_available, created_at, updated_at
+  id, event_code, name, venue, category, date_time, ticket_price, total_seats, seats_available, status, created_at, updated_at
 `;
 
 export function toIso(value: Date | string): string {
@@ -54,7 +64,10 @@ export function mapUserRow(row: UserRow): User {
     email: row.email,
     passwordHash: row.password_hash,
     role: row.role,
+    isActive: Boolean(row.is_active),
+    tokenVersion: Number(row.token_version ?? 0),
     createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at ?? row.created_at),
   };
 }
 
@@ -67,7 +80,9 @@ export function mapEventRow(row: EventRow): EventEntity {
     category: row.category,
     dateTime: toIso(row.date_time),
     ticketPrice: Number(row.ticket_price),
+    totalSeats: Number(row.total_seats),
     seatsAvailable: Number(row.seats_available),
+    status: row.status ?? 'scheduled',
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
   };

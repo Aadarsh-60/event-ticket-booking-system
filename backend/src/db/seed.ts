@@ -5,6 +5,7 @@ import { PostgresEventRepository } from '../repositories/event.repository';
 import { PostgresUserRepository } from '../repositories/user.repository';
 
 export interface SeedOptions {
+  nodeEnv?: 'development' | 'test' | 'production';
   adminName?: string;
   adminEmail?: string;
   adminPassword?: string;
@@ -17,6 +18,8 @@ export interface SeedResult {
   eventsCreated: number;
 }
 
+const DEFAULT_DEV_ADMIN_PASSWORD = 'Admin@123456';
+
 function futureDaysIso(daysFromNow: number, hourUtc = 19): string {
   const date = new Date(Date.now() + daysFromNow * 24 * 60 * 60 * 1000);
   date.setUTCHours(hourUtc, 0, 0, 0);
@@ -24,8 +27,8 @@ function futureDaysIso(daysFromNow: number, hourUtc = 19): string {
 }
 
 /**
- * Idempotently seeds a default administrator account, demo attendee account,
- * and starter upcoming events when the database has no events yet.
+ * Idempotently seeds administrator, and in non-production environments seeds
+ * a demo attendee account plus starter upcoming events when the DB is empty.
  */
 export async function seedDatabase(
   dbManager: DatabaseManager,
@@ -34,12 +37,28 @@ export async function seedDatabase(
   const userRepo = new PostgresUserRepository(dbManager);
   const eventRepo = new PostgresEventRepository(dbManager);
 
+  const nodeEnv = options.nodeEnv ?? (process.env.NODE_ENV as SeedOptions['nodeEnv']) ?? 'development';
+  const isProduction = nodeEnv === 'production';
+
   const saltRounds = options.saltRounds ?? 10;
   const adminEmail = (options.adminEmail ?? process.env.ADMIN_EMAIL ?? 'admin@eventbooking.local')
     .trim()
     .toLowerCase();
   const adminName = (options.adminName ?? process.env.ADMIN_NAME ?? 'System Admin').trim();
-  const adminPassword = options.adminPassword ?? process.env.ADMIN_PASSWORD ?? 'Admin@123456';
+  const explicitAdminPassword = options.adminPassword ?? process.env.ADMIN_PASSWORD;
+
+  if (
+    isProduction &&
+    (!explicitAdminPassword ||
+      explicitAdminPassword.trim().length < 12 ||
+      explicitAdminPassword === DEFAULT_DEV_ADMIN_PASSWORD)
+  ) {
+    throw new Error(
+      'ADMIN_PASSWORD of at least 12 characters must be explicitly set when seeding in production.'
+    );
+  }
+
+  const adminPassword = explicitAdminPassword ?? DEFAULT_DEV_ADMIN_PASSWORD;
 
   let adminCreated = false;
   if (!(await userRepo.findByEmail(adminEmail))) {
@@ -52,6 +71,11 @@ export async function seedDatabase(
       role: 'admin',
     });
     adminCreated = true;
+  }
+
+  // Never seed predictable demo accounts or sample starter catalog in production.
+  if (isProduction) {
+    return { adminCreated, demoUserCreated: false, eventsCreated: 0 };
   }
 
   let demoUserCreated = false;
@@ -83,6 +107,7 @@ export async function seedDatabase(
         category: 'concert',
         dateTime: futureDaysIso(14, 19),
         ticketPrice: 89.0,
+        totalSeats: 120,
         seatsAvailable: 120,
       },
       {
@@ -92,6 +117,7 @@ export async function seedDatabase(
         category: 'conference',
         dateTime: futureDaysIso(25, 9),
         ticketPrice: 249.0,
+        totalSeats: 200,
         seatsAvailable: 200,
       },
       {
@@ -101,6 +127,7 @@ export async function seedDatabase(
         category: 'sports',
         dateTime: futureDaysIso(38, 17),
         ticketPrice: 135.5,
+        totalSeats: 75,
         seatsAvailable: 75,
       },
       {
@@ -110,6 +137,7 @@ export async function seedDatabase(
         category: 'theatre',
         dateTime: futureDaysIso(50, 18),
         ticketPrice: 65.0,
+        totalSeats: 45,
         seatsAvailable: 45,
       },
       {
@@ -119,6 +147,7 @@ export async function seedDatabase(
         category: 'concert',
         dateTime: futureDaysIso(64, 16),
         ticketPrice: 55.0,
+        totalSeats: 12,
         seatsAvailable: 12,
       },
     ];

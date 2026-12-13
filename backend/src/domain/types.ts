@@ -1,5 +1,7 @@
 export type UserRole = 'user' | 'admin';
 
+export type EventStatus = 'scheduled' | 'cancelled';
+
 export type BookingStatus = 'confirmed' | 'cancelled';
 
 export interface User {
@@ -8,10 +10,13 @@ export interface User {
   email: string;
   passwordHash: string;
   role: UserRole;
+  isActive: boolean;
+  tokenVersion: number;
   createdAt: string;
+  updatedAt: string;
 }
 
-export type PublicUser = Omit<User, 'passwordHash'>;
+export type PublicUser = Omit<User, 'passwordHash' | 'tokenVersion' | 'updatedAt'>;
 
 export interface EventEntity {
   id: string;
@@ -21,7 +26,9 @@ export interface EventEntity {
   category: string;
   dateTime: string;
   ticketPrice: number;
+  totalSeats: number;
   seatsAvailable: number;
+  status: EventStatus;
   createdAt: string;
   updatedAt: string;
 }
@@ -53,6 +60,7 @@ export interface AuthTokenPayload {
   sub: string;
   email: string;
   role: UserRole;
+  tokenVersion?: number;
 }
 
 export interface AdminSummary {

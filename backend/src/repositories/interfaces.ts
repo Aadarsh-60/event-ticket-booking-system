@@ -3,6 +3,7 @@ import type {
   BookingEntity,
   BookingWithEvent,
   EventEntity,
+  EventStatus,
   User,
   UserRole,
 } from '../domain/types';
@@ -18,6 +19,8 @@ export interface CreateUserInput {
 export interface UpdateUserProfileInput {
   name?: string;
   passwordHash?: string;
+  incrementTokenVersion?: boolean;
+  isActive?: boolean;
 }
 
 export interface IUserRepository {
@@ -25,6 +28,7 @@ export interface IUserRepository {
   findByEmail(email: string): Promise<User | null>;
   findById(id: string): Promise<User | null>;
   updateProfile(id: string, patch: UpdateUserProfileInput): Promise<User | null>;
+  incrementTokenVersion(id: string): Promise<boolean>;
 }
 
 export interface CreateEventInput {
@@ -35,7 +39,9 @@ export interface CreateEventInput {
   category: string;
   dateTime: string;
   ticketPrice: number;
+  totalSeats: number;
   seatsAvailable: number;
+  status?: EventStatus;
 }
 
 export type UpdateEventInput = Partial<Omit<CreateEventInput, 'id'>>;
