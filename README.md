@@ -20,7 +20,7 @@ A full-stack **Event Ticket Booking System** built with **Node.js, TypeScript, E
 
 ### Frontend SPA (React + TypeScript + Tailwind CSS)
 - **Public Landing Experience**: Dark navy & indigo split-screen hero with embedded login form and quick demo account buttons, sticky navigation, platform highlights, live upcoming events fetched from PostgreSQL with category imagery, interactive categories (`Music`, `Sports`, `Technology`, `Workshops`), Discover–Book–Attend walkthrough, About Us, FAQ accordion, validated Contact Us form, CTA banner, and footer. Unauthenticated visitors can browse public events and are routed to sign in before booking.
-- **Authentication**: Responsive Login & Registration pages with inline error alerts and quick-fill demo buttons for reviewers.
+- **Authentication & Auth Pages (`LoginPage`, `RegisterPage`, `AuthSplitLayout`)**: Responsive split-screen layout backed by locally optimized WebP event photographs (`/images/auth-login-bg.webp`, `/images/auth-register-bg.webp`), neutral contrast overlay, clean white cards with indigo accents, password visibility toggles, confirm-password validation, inline error alerts, quick-fill demo buttons, and `?event=` redirect preservation.
 - **Attendee Experience (`DashboardPage`, `MyBookingsPage`, `ProfilePage`)**: Sticky navbar (`Explore Events`, `My Bookings`, notifications, profile dropdown), hero banner with photography & search, category tabs (`Concerts`, `Conferences`, `Sports`, `Theatre`, plus dynamic categories), sorting, grid/list view toggle, **Book Tickets** modal with live total calculation, status-tabbed **My Bookings** (`Upcoming`, `Completed`, `Cancelled`) with owner cancellation on upcoming bookings, and `/profile` account settings with real spend/booking summaries.
 - **Admin SaaS Dashboard (`AdminDashboardPage`, `AdminCharts`, `AdminEventsSection`)**: Role-gated workspace with a collapsible sidebar (`Overview`, `Event Management`, `Booking Management`, `Attendees`, `Analytics`, `Profile and Settings`, `Sign Out`), real KPI cards, Booking Trends & Category Distribution charts, paginated/filterable event & booking tables, and full event CRUD + seat replenishment modals.
 
@@ -48,7 +48,7 @@ event-ticket-booking-system/
 ├── frontend/                 # Vite + React + TypeScript + Tailwind SPA
 │   ├── src/
 │   │   ├── api/              # Typed fetch API client
-│   │   ├── components/       # Navbar, EventCard, SearchFilters, Modals, SiteFooter, admin/
+│   │   ├── components/       # Navbar, AuthSplitLayout, EventCard, SearchFilters, Modals, SiteFooter, admin/
 │   │   ├── context/          # AuthContext
 │   │   ├── pages/            # Landing, Login, Register, Dashboard, MyBookings, Profile, AdminDashboard, AdminEvents
 │   │   └── types/            # Frontend TypeScript interfaces
@@ -141,7 +141,7 @@ npm run typecheck
 npm run build
 ```
 
-See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete test breakdown (84/84 tests passing, 93.42% backend line coverage).
+See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete test breakdown (85/85 tests passing, 93.42% backend line coverage).
 
 ---
 

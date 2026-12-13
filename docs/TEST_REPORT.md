@@ -1,6 +1,6 @@
 # Test Report — Event Ticket Booking System
 
-Generated after implementing the redesigned EventPass Attendee interface, Profile & Account Settings APIs, and the Admin SaaS Dashboard & Analytics backend/frontend modules against PostgreSQL 17.
+Generated after redesigning the Login and Registration authentication pages with local WebP event photography, updating `AuthPages` TDD specs, and verifying all backend and frontend suites against PostgreSQL 17.
 
 ## 1. Summary
 
@@ -8,10 +8,10 @@ Generated after implementing the redesigned EventPass Attendee interface, Profil
 | :--- | :--- | :---: | :---: | :---: |
 | **Backend (Unit + Integration + Concurrency)** | `cd backend && npm run test:coverage` | 12 | 63 / 63 | PASSED |
 | **Backend Typecheck & Build** | `cd backend && npm run typecheck && npm run build` | — | — | PASSED |
-| **Frontend (Component & Page RTL)** | `cd frontend && npm test` | 8 | 21 / 21 | PASSED |
+| **Frontend (Component & Page RTL)** | `cd frontend && npm test` | 8 | 22 / 22 | PASSED |
 | **Frontend Typecheck & Production Build** | `cd frontend && npm run typecheck && npm run build` | — | — | PASSED |
 
-**Total Automated Tests Passed: 84 / 84 (100%)**
+**Total Automated Tests Passed: 85 / 85 (100%)**
 
 ---
 
@@ -55,7 +55,7 @@ Integration tests execute in parallel against real **PostgreSQL 17** using isola
 ## 3. Frontend Test Suite Breakdown (`vitest run` + React Testing Library)
 
 - `tests/EventCard.test.tsx` — **3 passed**: Event metadata rendering & Book trigger, disabled `"Sold Out"` state when `seatsAvailable === 0`, disabled `"Already Started"` state for past events.
-- `tests/AuthPages.test.tsx` — **2 passed**: Login submission + API error alert rendering, Registration submission.
+- `tests/AuthPages.test.tsx` — **3 passed**: Split-screen photography rendering (`/images/auth-login-bg.webp`, `/images/auth-register-bg.webp`), password visibility toggle without breaking label queries, demo account autofill, `?event=` redirect notice preservation, compact embedded mode, password-confirmation validation, and login/registration API submission + error alert rendering.
 - `tests/DashboardSearch.test.tsx` — **1 passed**: Upcoming events loading, search filter submission, BookingModal ticket quantity booking, and live seat count update.
 - `tests/MyBookingsPage.test.tsx` — **1 passed**: Rendering confirmed/cancelled/past bookings, displaying `"Cancel Booking"` strictly on confirmed upcoming bookings, and cancelling on click.
 - `tests/AdminEventsPage.test.tsx` — **1 passed**: Admin table loading, adding seats modal flow, and delete confirmation flow.
