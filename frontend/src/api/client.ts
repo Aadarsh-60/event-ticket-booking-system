@@ -140,8 +140,6 @@ async function request<T>(
   }
   if (memoryAccessToken) {
     headers.set('Authorization', `Bearer ${memoryAccessToken}`);
-  } else {
-    headers.delete('Authorization');
   }
 
   const response = await fetch(`${API_BASE}${path}`, {
@@ -208,12 +206,14 @@ export async function registerApi(
 }
 
 export async function logoutApi(allDevices = false): Promise<void> {
+  const bearerForLogout = memoryAccessToken;
   authGeneration += 1;
   memoryAccessToken = null;
   await request<{ message: string }>(
     allDevices ? '/auth/logout-all' : '/auth/logout',
     {
       method: 'POST',
+      headers: bearerForLogout ? { Authorization: `Bearer ${bearerForLogout}` } : undefined,
     },
     false
   );
