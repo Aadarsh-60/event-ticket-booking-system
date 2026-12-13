@@ -518,5 +518,33 @@ describe('Auth Routes Integration (/api/auth)', () => {
         await restartedDb.close();
       }
     });
+
+    it('should issue SameSite=None; Secure cookies when COOKIE_SAME_SITE=none for split-domain deployments', async () => {
+      const crossConfig = loadConfig({
+        NODE_ENV: 'production',
+        PORT: '4000',
+        DATABASE_URL: dbCtx.databaseUrl,
+        JWT_SECRET: 'integration-test-jwt-secret-at-least-32-chars',
+        CORS_ORIGIN: 'https://eventpass.vercel.app',
+        COOKIE_SAME_SITE: 'none',
+        TRUST_PROXY: 'true',
+      });
+      const crossApp = createApp({ dbManager: dbCtx.dbManager, config: crossConfig });
+
+      const reg = await request(crossApp)
+        .post('/api/auth/register')
+        .set('Origin', 'https://eventpass.vercel.app')
+        .send({
+          name: 'Cross Site User',
+          email: 'cross@example.com',
+          password: 'StrongPassword123!',
+        });
+      expect(reg.status).toBe(201);
+      const setCookies = reg.headers['set-cookie'] as unknown as string[];
+      const cookie = setCookies.find((c) => c.startsWith('ep_refresh_token='));
+      expect(cookie).toContain('SameSite=None');
+      expect(cookie).toContain('Secure');
+      expect(cookie).toContain('HttpOnly');
+    });
   });
 });

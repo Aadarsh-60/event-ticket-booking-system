@@ -1,9 +1,41 @@
 export const REFRESH_COOKIE_NAME = 'ep_refresh_token';
 export const REFRESH_COOKIE_PATH = '/api/auth';
 
+export type CookieSameSite = 'lax' | 'strict' | 'none';
+
 export interface RefreshCookieOptions {
   maxAgeSeconds: number;
   secure: boolean;
+  sameSite?: CookieSameSite;
+}
+
+function formatSameSite(sameSite: CookieSameSite = 'lax'): 'Lax' | 'Strict' | 'None' {
+  if (sameSite === 'none') return 'None';
+  if (sameSite === 'strict') return 'Strict';
+  return 'Lax';
+}
+
+function serializeCookieParts(
+  valuePair: string,
+  maxAgeSeconds: number,
+  secure: boolean,
+  sameSite: CookieSameSite = 'lax',
+  extraParts: string[] = []
+): string {
+  const effectiveSameSite = formatSameSite(sameSite);
+  const mustBeSecure = secure || effectiveSameSite === 'None';
+  const parts = [
+    valuePair,
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`,
+    ...extraParts,
+    `Path=${REFRESH_COOKIE_PATH}`,
+    'HttpOnly',
+    `SameSite=${effectiveSameSite}`,
+  ];
+  if (mustBeSecure) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
 }
 
 /**
@@ -39,30 +71,23 @@ export function buildRefreshCookieHeader(
   token: string,
   options: RefreshCookieOptions
 ): string {
-  const parts = [
+  return serializeCookieParts(
     `${REFRESH_COOKIE_NAME}=${encodeURIComponent(token)}`,
-    `Max-Age=${Math.max(0, Math.floor(options.maxAgeSeconds))}`,
-    `Path=${REFRESH_COOKIE_PATH}`,
-    'HttpOnly',
-    'SameSite=Lax',
-  ];
-  if (options.secure) {
-    parts.push('Secure');
-  }
-  return parts.join('; ');
+    options.maxAgeSeconds,
+    options.secure,
+    options.sameSite ?? 'lax'
+  );
 }
 
-export function buildClearRefreshCookieHeader(secure: boolean): string {
-  const parts = [
+export function buildClearRefreshCookieHeader(
+  secure: boolean,
+  sameSite: CookieSameSite = 'lax'
+): string {
+  return serializeCookieParts(
     `${REFRESH_COOKIE_NAME}=`,
-    'Max-Age=0',
-    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
-    `Path=${REFRESH_COOKIE_PATH}`,
-    'HttpOnly',
-    'SameSite=Lax',
-  ];
-  if (secure) {
-    parts.push('Secure');
-  }
-  return parts.join('; ');
+    0,
+    secure,
+    sameSite,
+    ['Expires=Thu, 01 Jan 1970 00:00:00 GMT']
+  );
 }

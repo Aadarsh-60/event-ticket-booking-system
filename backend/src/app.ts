@@ -121,6 +121,7 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
   // Controllers & Routes
   const authController = new AuthController(authService, {
     cookieSecure: config.cookieSecure,
+    cookieSameSite: config.cookieSameSite,
     refreshTokenExpiresDays: config.refreshTokenExpiresDays,
   });
   const eventController = new EventController(eventService);

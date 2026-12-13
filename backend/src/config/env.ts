@@ -1,3 +1,5 @@
+import type { CookieSameSite } from '../utils/cookies';
+
 export interface AppConfig {
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
@@ -6,6 +8,7 @@ export interface AppConfig {
   jwtExpiresIn: string;
   refreshTokenExpiresDays: number;
   cookieSecure: boolean;
+  cookieSameSite: CookieSameSite;
   corsOrigin: string;
   trustProxy: boolean;
   authRateLimitWindowMs: number;
@@ -88,13 +91,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     'REFRESH_TOKEN_EXPIRES_DAYS',
     { min: 1, max: 90 }
   );
+  const sameSiteRaw = (env.COOKIE_SAME_SITE ?? 'lax').trim().toLowerCase();
+  if (sameSiteRaw !== 'lax' && sameSiteRaw !== 'strict' && sameSiteRaw !== 'none') {
+    throw new Error(
+      `Invalid COOKIE_SAME_SITE value: "${env.COOKIE_SAME_SITE}". Expected "lax", "strict", or "none".`
+    );
+  }
+  const cookieSameSite: CookieSameSite = sameSiteRaw;
+
   const cookieSecureRaw = env.COOKIE_SECURE?.trim().toLowerCase();
   const cookieSecure =
-    cookieSecureRaw === 'true'
+    cookieSameSite === 'none'
       ? true
-      : cookieSecureRaw === 'false'
-        ? false
-        : nodeEnv === 'production';
+      : cookieSecureRaw === 'true'
+        ? true
+        : cookieSecureRaw === 'false'
+          ? false
+          : nodeEnv === 'production';
   if (!jwtExpiresIn) {
     throw new Error('Invalid JWT_EXPIRES_IN: expiration duration must not be empty.');
   }
@@ -124,6 +137,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     jwtExpiresIn,
     refreshTokenExpiresDays,
     cookieSecure,
+    cookieSameSite,
     corsOrigin,
     trustProxy,
     authRateLimitWindowMs,

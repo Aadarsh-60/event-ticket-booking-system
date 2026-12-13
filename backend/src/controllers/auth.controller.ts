@@ -7,10 +7,12 @@ import {
   buildRefreshCookieHeader,
   parseCookieHeader,
   REFRESH_COOKIE_NAME,
+  type CookieSameSite,
 } from '../utils/cookies';
 
 export interface AuthCookieConfig {
   cookieSecure?: boolean;
+  cookieSameSite?: CookieSameSite;
   refreshTokenExpiresDays?: number;
 }
 
@@ -141,6 +143,7 @@ export class AuthController {
       buildRefreshCookieHeader(refreshToken, {
         maxAgeSeconds,
         secure: Boolean(this.cookieConfig.cookieSecure),
+        sameSite: this.cookieConfig.cookieSameSite,
       })
     );
   }
@@ -148,7 +151,10 @@ export class AuthController {
   private clearRefreshCookie(res: Response): void {
     res.setHeader(
       'Set-Cookie',
-      buildClearRefreshCookieHeader(Boolean(this.cookieConfig.cookieSecure))
+      buildClearRefreshCookieHeader(
+        Boolean(this.cookieConfig.cookieSecure),
+        this.cookieConfig.cookieSameSite
+      )
     );
   }
 

@@ -6,12 +6,12 @@ Generated after completing the full-stack authentication lifecycle, refresh toke
 
 | Suite | Command | Test Files | Tests Passed | Status |
 | :--- | :--- | :---: | :---: | :---: |
-| **Backend (Unit + Integration + Concurrency)** | `cd backend && npm run test:coverage` | 12 | 89 / 89 | PASSED |
+| **Backend (Unit + Integration + Concurrency)** | `cd backend && npm run test:coverage` | 12 | 90 / 90 | PASSED |
 | **Backend Typecheck & Build** | `cd backend && npm run typecheck && npm run build` | — | — | PASSED |
 | **Frontend (Unit, Interceptor, Routing, UI & RTL)** | `cd frontend && npx vitest run --maxWorkers=2` | 12 | 35 / 35 | PASSED |
 | **Frontend Typecheck & Production Build** | `cd frontend && npm run typecheck && npm run build` | — | — | PASSED |
 
-**Total Automated Tests Passed: 124 / 124 (100%)**
+**Total Automated Tests Passed: 125 / 125 (100%)**
 
 ---
 
@@ -20,7 +20,7 @@ Generated after completing the full-stack authentication lifecycle, refresh toke
 Integration tests execute in parallel against real **PostgreSQL 17** using isolated per-suite schemas (`test_<uuid>`) provisioned and dropped automatically by `tests/helpers/test-db.ts`.
 
 - **Unit Tests**
-  - `tests/unit/errors-and-config.test.ts` — **7 passed**: Domain HTTP error hierarchy (`400`, `401`, `403`, `404`, `409`, `429`), PostgreSQL `DATABASE_URL` validation, `15m` default access token TTL, bounded `REFRESH_TOKEN_EXPIRES_DAYS` (`1–90`), `COOKIE_SECURE` toggling, and `HttpOnly; SameSite=Lax; Path=/api/auth` refresh cookie serialization & safe header parsing.
+  - `tests/unit/errors-and-config.test.ts` — **7 passed**: Domain HTTP error hierarchy (`400`, `401`, `403`, `404`, `409`, `429`), PostgreSQL `DATABASE_URL` validation, `15m` default access token TTL, bounded `REFRESH_TOKEN_EXPIRES_DAYS` (`1–90`), `COOKIE_SECURE` and `COOKIE_SAME_SITE` validation (`SameSite=None` enforcing `Secure`), and refresh cookie serialization & safe header parsing.
   - `tests/unit/auth.middleware.test.ts` — **5 passed**: Async `requireAuth` Bearer token parsing, live DB-backed session verification forwarding, revocation rejection (`401`), and `requireAdmin` role enforcement (`401` / `403`).
   - `tests/unit/auth.service.test.ts` — **7 passed**: Password hashing, case-insensitive duplicate email conflict, login verification, JWT verification/tamper rejection, atomic refresh token issuance & rotation, concurrent in-flight refresh coalescing, reuse detection revoking entire session families, per-device isolation, expired refresh rejection, and `logoutAll` revocation.
   - `tests/unit/event.service.test.ts` — **6 passed**: Normalization of `eventCode`/category/UTC timestamps, unique code enforcement on create and update, past-date & zero-capacity rejection, capacity reduction below reserved seats (`409`), deleting booked events blocked (`409`), cancelling events, and invalid price/date search range validation.
@@ -28,7 +28,7 @@ Integration tests execute in parallel against real **PostgreSQL 17** using isola
 
 - **Integration & Concurrency Tests (Real PostgreSQL 17)**
   - `tests/integration/db.test.ts` — **6 passed**: PostgreSQL pool connectivity & persistence across pool instances, `ping()` health check, non-PostgreSQL URL rejection, idempotent migrations, unique case-insensitive indexes (`LOWER(email)`, `LOWER(event_code)`), `total_seats` & `seats_available <= total_seats` & `status` `CHECK` constraints, `refresh_sessions` schema & FK/uniqueness constraints, `ON DELETE RESTRICT` preventing physical deletion of booked events, and async `ROLLBACK` on transaction failure.
-  - `tests/integration/auth.routes.test.ts` — **15 passed**: Registration/login validation, role escalation prevention, uppercase/whitespace email normalization & concurrent duplicate registration race (`Promise.all` -> `201` / `409`), `GET`/`PATCH /api/auth/me`, disabled/deleted user blocking (`401`), `429` brute-force rate limits, HttpOnly `SameSite=Lax` refresh cookies (`refreshToken` omitted from JSON), `Cache-Control: no-store`, atomic `POST /api/auth/refresh` rotation & concurrent coalescing, reuse detection family revocation, per-device `/logout` vs cross-device `/logout-all`, CSRF `Origin`/`Referer` rejection (`403`), and session persistence across simulated backend restarts.
+  - `tests/integration/auth.routes.test.ts` — **16 passed**: Registration/login validation, role escalation prevention, uppercase/whitespace email normalization & concurrent duplicate registration race (`Promise.all` -> `201` / `409`), `GET`/`PATCH /api/auth/me`, disabled/deleted user blocking (`401`), `429` brute-force rate limits, HttpOnly `SameSite=Lax` & `SameSite=None; Secure` (`COOKIE_SAME_SITE=none`) refresh cookies (`refreshToken` omitted from JSON), `Cache-Control: no-store`, atomic `POST /api/auth/refresh` rotation & concurrent coalescing, reuse detection family revocation, per-device `/logout` vs cross-device `/logout-all`, CSRF `Origin`/`Referer` rejection (`403`), and session persistence across simulated backend restarts.
   - `tests/integration/event.routes.test.ts` — **11 passed**: Protected route enforcement (`401`), admin-only enforcement (`403`), CRUD lifecycle, past-date/zero-capacity/XSS creation validation (`400`), unique `eventCode` conflict (`409`), upcoming scheduled filtering, multi-criteria `ILIKE` search (`name`, `venue`, `category`, date range, price range), `LIKE` wildcard escaping (`%`, `_`), server-side sorting & pagination + invalid query rejection (`400`), non-admin isolation from `includePast`, invalid resource IDs (`400`), `totalSeats < reservedSeats` rejection (`409`), deleting booked events blocked (`409`), and `POST /api/events/:id/cancel` atomic cancellation.
   - `tests/integration/booking.routes.test.ts` — **17 passed**: End-to-end booking flow, backend price calculation ignoring spoofed prices/userIds, invalid/excess (`> 50`, integer overflow) ticket rejection, past-event rejection, admin `add-seats`, `GET /api/bookings/me` pagination, owner-only cancellation, nonexistent/invalid booking IDs (`404`/`400`), capacity overflow guard on cancellation (`409`), started-event cancellation rejection, **concurrent `Idempotency-Key` retry deduplication & mismatched reuse (`409`)**, **two users racing for last seat**, **same-user concurrent bookings capped**, **parallel booking race (`4 x 2` on `5` seats -> `2` succeed, `2` conflict)**, **concurrent double-cancellation race**, and mid-transaction rollback.
   - `tests/integration/seed.test.ts` — **2 passed**: Idempotent non-production seeding plus production safety rejecting weak admin passwords and skipping hardcoded demo fixtures.
@@ -39,17 +39,17 @@ Integration tests execute in parallel against real **PostgreSQL 17** using isola
 
 | Area | % Statements | % Branch | % Functions | % Lines |
 | :--- | :---: | :---: | :---: | :---: |
-| **All Files** | **90.99%** | **79.37%** | **99.40%** | **90.99%** |
-| `src/app.ts` | 97.18% | 73.33% | 100.00% | 97.18% |
-| `src/config/env.ts` | 91.26% | 76.59% | 100.00% | 91.26% |
+| **All Files** | **91.80%** | **79.69%** | **99.41%** | **91.80%** |
+| `src/app.ts` | 98.60% | 87.50% | 100.00% | 98.60% |
+| `src/config/env.ts` | 92.03% | 79.24% | 100.00% | 92.03% |
 | `src/db/` | 93.06% | 85.41% | 100.00% | 93.06% |
 | `src/domain/errors.ts` | 100.00% | 100.00% | 100.00% | 100.00% |
 | `src/routes/` | 100.00% | 81.81% | 100.00% | 100.00% |
 | `src/services/` | 92.47% | 84.57% | 100.00% | 92.47% |
 | `src/repositories/` | 91.41% | 75.50% | 97.77% | 91.41% |
-| `src/controllers/` | 86.71% | 69.04% | 100.00% | 86.71% |
-| `src/middleware/` | 79.42% | 83.51% | 100.00% | 79.42% |
-| `src/utils/cookies.ts` | 92.72% | 83.33% | 100.00% | 92.72% |
+| `src/controllers/` | 86.89% | 69.04% | 100.00% | 86.89% |
+| `src/middleware/` | 84.63% | 81.44% | 100.00% | 84.63% |
+| `src/utils/cookies.ts` | 94.66% | 85.00% | 100.00% | 94.66% |
 
 ---
 

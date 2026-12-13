@@ -134,6 +134,20 @@ Open `http://localhost:5173` in your browser. Vite proxies `/api/*` requests dir
 
 ---
 
+## Deploying to Production (Render Backend + Vercel Frontend)
+
+The repository includes [render.yaml](render.yaml) (PostgreSQL + Backend Web Service) and [frontend/vercel.json](frontend/vercel.json) (SPA fallback routing):
+
+1. **Backend & PostgreSQL on Render**:
+   - Create a Blueprint from this repo (`render.yaml`) or manually create a PostgreSQL DB + Web Service (`Root Directory: backend`, `Build Command: npm ci --include=dev && npm run build`, `Start Command: npm start`, `Health Check Path: /api/health`).
+   - Required production env vars: `NODE_ENV=production`, `DATABASE_URL` (Render Internal DB URL), `JWT_SECRET` (32+ chars), `ADMIN_PASSWORD` (12+ chars), `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=none`, `TRUST_PROXY=true`, and `CORS_ORIGIN=https://<your-app>.vercel.app`.
+2. **Frontend on Vercel**:
+   - Import the repo with `Root Directory: frontend`, Framework Preset `Vite`, Output Directory `dist`.
+   - Set environment variable `VITE_API_URL=https://<your-render-service>.onrender.com/api` and deploy.
+   - Update `CORS_ORIGIN` on Render with your live Vercel URL so cross-origin requests and `SameSite=None; Secure` refresh cookies succeed.
+
+---
+
 ## Running Tests
 
 ### Backend (Unit, PostgreSQL Integration, Concurrency & Coverage)
@@ -155,7 +169,7 @@ npm run typecheck
 npm run build
 ```
 
-See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete breakdown (**124 / 124 tests passing across 24 test files**, **90.99%** backend line coverage).
+See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete breakdown (**125 / 125 tests passing across 24 test files**, **91.80%** backend line coverage).
 
 ---
 

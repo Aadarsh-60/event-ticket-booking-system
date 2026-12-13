@@ -162,10 +162,39 @@ describe('Refresh Cookie Serialization & Parsing', () => {
     });
     expect(prodCookie).toContain('Secure');
 
-    const cleared = buildClearRefreshCookieHeader(true);
+    const crossSiteCookie = buildRefreshCookieHeader('cross123', {
+      maxAgeSeconds: 3600,
+      secure: false,
+      sameSite: 'none',
+    });
+    expect(crossSiteCookie).toContain('SameSite=None');
+    expect(crossSiteCookie).toContain('Secure');
+
+    const cleared = buildClearRefreshCookieHeader(true, 'none');
     expect(cleared).toContain('ep_refresh_token=;');
     expect(cleared).toContain('Max-Age=0');
+    expect(cleared).toContain('SameSite=None');
     expect(cleared).toContain('Secure');
+
+    const cfgNone = loadConfig({
+      NODE_ENV: 'development',
+      PORT: '4000',
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/event_booking',
+      JWT_SECRET: 'super-secret-test-key-at-least-32-chars',
+      COOKIE_SAME_SITE: 'none',
+    });
+    expect(cfgNone.cookieSameSite).toBe('none');
+    expect(cfgNone.cookieSecure).toBe(true);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'development',
+        PORT: '4000',
+        DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/event_booking',
+        JWT_SECRET: 'super-secret-test-key-at-least-32-chars',
+        COOKIE_SAME_SITE: 'invalid-mode',
+      })
+    ).toThrow(/COOKIE_SAME_SITE/i);
 
     const parsed = parseCookieHeader('foo=bar; ep_refresh_token=tok%2B1%2F2%3D3; bad=%E0%A4%A');
     expect(parsed.foo).toBe('bar');
