@@ -155,6 +155,20 @@ describe('Database Layer & Migrations (PostgreSQL)', () => {
     await expect(
       ctx.dbManager.query(`DELETE FROM events WHERE id = 'e1'`)
     ).rejects.toThrow();
+
+    // Refresh sessions table enforces non-null family, user FK, and token hash uniqueness
+    await ctx.dbManager.query(
+      `INSERT INTO refresh_sessions (id, family_id, user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      ['s1', 'fam-1', 'u1', 'hash-abc', '2030-01-01T00:00:00.000Z']
+    );
+    await expect(
+      ctx.dbManager.query(
+        `INSERT INTO refresh_sessions (id, family_id, user_id, token_hash, expires_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        ['s2', 'fam-2', 'u1', 'hash-abc', '2030-01-01T00:00:00.000Z']
+      )
+    ).rejects.toThrow();
   });
 
   it('should support health ping check on active pool and close cleanly', async () => {

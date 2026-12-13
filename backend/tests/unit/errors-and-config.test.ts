@@ -59,7 +59,32 @@ describe('Environment Configuration Loader (PostgreSQL)', () => {
     expect(config.databaseUrl).toBe('postgresql://postgres:postgres@localhost:5433/event_booking');
     expect(config.jwtSecret).toBe('super-secret-test-key-at-least-32-chars');
     expect(config.jwtExpiresIn).toBe('12h');
+    expect(config.refreshTokenExpiresDays).toBe(7);
+    expect(config.cookieSecure).toBe(false);
     expect(config.corsOrigin).toBe('http://localhost:5173');
+  });
+
+  it('should default access token lifetime to 15m and secure cookies in production', () => {
+    const prodConfig = loadConfig({
+      NODE_ENV: 'production',
+      PORT: '4000',
+      DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/event_booking',
+      JWT_SECRET: 'super-secret-prod-key-at-least-32-chars-unique',
+    });
+
+    expect(prodConfig.jwtExpiresIn).toBe('15m');
+    expect(prodConfig.refreshTokenExpiresDays).toBe(7);
+    expect(prodConfig.cookieSecure).toBe(true);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'development',
+        PORT: '4000',
+        DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/event_booking',
+        JWT_SECRET: 'super-secret-test-key-at-least-32-chars',
+        REFRESH_TOKEN_EXPIRES_DAYS: '91',
+      })
+    ).toThrow(/REFRESH_TOKEN_EXPIRES_DAYS/i);
   });
 
   it('should reject invalid port numbers', () => {

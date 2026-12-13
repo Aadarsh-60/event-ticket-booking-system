@@ -4,6 +4,7 @@ import type {
   BookingWithEvent,
   EventEntity,
   EventStatus,
+  RefreshSessionRecord,
   User,
   UserRole,
 } from '../domain/types';
@@ -131,4 +132,38 @@ export interface IBookingRepository {
 
 export interface IAdminRepository {
   getDashboardData(nowIso: string): Promise<AdminDashboardData>;
+}
+
+export interface CreateRefreshSessionInput {
+  id: string;
+  familyId: string;
+  userId: string;
+  tokenHash: string;
+  expiresAt: string;
+  userAgent?: string | null;
+  ipAddress?: string | null;
+}
+
+export interface RotateRefreshSessionInput {
+  tokenHash: string;
+  newId: string;
+  newTokenHash: string;
+  newExpiresAt: string;
+  userAgent?: string | null;
+  ipAddress?: string | null;
+}
+
+export type RotateRefreshSessionResult =
+  | { status: 'rotated'; session: RefreshSessionRecord; previousFamilyId: string }
+  | { status: 'not_found' }
+  | { status: 'reused'; familyId: string; userId: string }
+  | { status: 'expired'; sessionId: string };
+
+export interface ISessionRepository {
+  createSession(input: CreateRefreshSessionInput): Promise<RefreshSessionRecord>;
+  rotateSession(input: RotateRefreshSessionInput): Promise<RotateRefreshSessionResult>;
+  isFamilyActive(familyId: string, userId: string): Promise<boolean>;
+  revokeByTokenHash(tokenHash: string): Promise<string | null>;
+  revokeFamily(familyId: string): Promise<void>;
+  revokeAllForUser(userId: string): Promise<void>;
 }

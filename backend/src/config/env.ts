@@ -4,6 +4,8 @@ export interface AppConfig {
   databaseUrl: string;
   jwtSecret: string;
   jwtExpiresIn: string;
+  refreshTokenExpiresDays: number;
+  cookieSecure: boolean;
   corsOrigin: string;
   trustProxy: boolean;
   authRateLimitWindowMs: number;
@@ -13,13 +15,22 @@ export interface AppConfig {
 const DEFAULT_DEV_JWT_SECRET = 'dev-only-insecure-secret-change-in-production-32chars';
 const DEFAULT_DEV_DATABASE_URL = 'postgresql://postgres:postgres@localhost:5433/event_booking';
 
-function parsePositiveInt(raw: string | undefined, fallback: number, name: string): number {
+function parsePositiveInt(
+  raw: string | undefined,
+  fallback: number,
+  name: string,
+  bounds?: { min?: number; max?: number }
+): number {
   if (raw === undefined || raw.trim() === '') {
     return fallback;
   }
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`Invalid ${name} value: "${raw}". Expected a positive integer.`);
+  const min = bounds?.min ?? 1;
+  const max = bounds?.max ?? Number.MAX_SAFE_INTEGER;
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(
+      `Invalid ${name} value: "${raw}". Expected an integer between ${min} and ${max}.`
+    );
   }
   return value;
 }
@@ -70,7 +81,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error('Invalid JWT_SECRET: secret must not be empty.');
   }
 
-  const jwtExpiresIn = (env.JWT_EXPIRES_IN ?? '24h').trim();
+  const jwtExpiresIn = (env.JWT_EXPIRES_IN ?? '15m').trim();
+  const refreshTokenExpiresDays = parsePositiveInt(
+    env.REFRESH_TOKEN_EXPIRES_DAYS,
+    7,
+    'REFRESH_TOKEN_EXPIRES_DAYS',
+    { min: 1, max: 90 }
+  );
+  const cookieSecureRaw = env.COOKIE_SECURE?.trim().toLowerCase();
+  const cookieSecure =
+    cookieSecureRaw === 'true'
+      ? true
+      : cookieSecureRaw === 'false'
+        ? false
+        : nodeEnv === 'production';
   if (!jwtExpiresIn) {
     throw new Error('Invalid JWT_EXPIRES_IN: expiration duration must not be empty.');
   }
@@ -98,6 +122,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     databaseUrl,
     jwtSecret,
     jwtExpiresIn,
+    refreshTokenExpiresDays,
+    cookieSecure,
     corsOrigin,
     trustProxy,
     authRateLimitWindowMs,

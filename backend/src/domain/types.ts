@@ -61,6 +61,26 @@ export interface AuthTokenPayload {
   email: string;
   role: UserRole;
   tokenVersion?: number;
+  sid?: string;
+}
+
+export interface SessionClientMetadata {
+  userAgent?: string | null;
+  ipAddress?: string | null;
+}
+
+export interface RefreshSessionRecord {
+  id: string;
+  familyId: string;
+  userId: string;
+  tokenHash: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  replacedById: string | null;
+  userAgent: string | null;
+  ipAddress: string | null;
+  createdAt: string;
+  lastUsedAt: string;
 }
 
 export interface AdminSummary {
