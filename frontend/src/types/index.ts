@@ -13,6 +13,8 @@ export interface UserProfile {
 export interface AuthResponse {
   user: UserProfile;
   token: string;
+  accessToken?: string;
+  expiresIn?: string;
 }
 
 export interface UpdateProfilePayload {

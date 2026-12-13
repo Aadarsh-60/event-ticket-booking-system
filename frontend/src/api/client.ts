@@ -11,25 +11,44 @@ import type {
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) || '/api';
 
-const TOKEN_STORAGE_KEY = 'etbs_auth_token';
-const USER_STORAGE_KEY = 'etbs_auth_user';
+const LEGACY_TOKEN_STORAGE_KEY = 'etbs_auth_token';
+const LEGACY_USER_STORAGE_KEY = 'etbs_auth_user';
+const SKIP_REFRESH_PATHS = new Set(['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout']);
 
-export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
+let memoryAccessToken: string | null = null;
+let refreshInFlight: Promise<AuthResponse> | null = null;
+let authGeneration = 0;
+let sessionExpiredHandler: (() => void) | null = null;
+let sessionRefreshedHandler: ((auth: AuthResponse) => void) | null = null;
+
+export function getAccessToken(): string | null {
+  return memoryAccessToken;
 }
 
-export function setStoredSession(token: string, userJson: string): void {
-  localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  localStorage.setItem(USER_STORAGE_KEY, userJson);
+export function setAccessToken(token: string | null): void {
+  if (token !== memoryAccessToken) {
+    authGeneration += 1;
+  }
+  memoryAccessToken = token;
 }
 
-export function clearStoredSession(): void {
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
-  localStorage.removeItem(USER_STORAGE_KEY);
+export function purgeLegacyAuthStorage(): void {
+  try {
+    localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_USER_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors in constrained browser environments.
+  }
 }
 
-export function getStoredUserRaw(): string | null {
-  return localStorage.getItem(USER_STORAGE_KEY);
+export function registerSessionExpiredHandler(handler: (() => void) | null): void {
+  sessionExpiredHandler = handler;
+}
+
+export function registerSessionRefreshedHandler(
+  handler: ((auth: AuthResponse) => void) | null
+): void {
+  sessionRefreshedHandler = handler;
 }
 
 export class ApiError extends Error {
@@ -43,41 +62,131 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getStoredToken();
+async function parseErrorResponse(response: Response): Promise<ApiError> {
+  const isJson = response.headers.get('content-type')?.includes('application/json');
+  const data = isJson ? await response.json() : null;
+  const errObj = data?.error;
+  const message =
+    errObj?.details?.[0]?.message ||
+    errObj?.message ||
+    `Request failed with status ${response.status}`;
+  return new ApiError(response.status, errObj?.code || 'REQUEST_ERROR', message);
+}
+
+function normalizeAuthPayload(data: AuthResponse): AuthResponse {
+  const token = data.accessToken ?? data.token;
+  return {
+    ...data,
+    token,
+    accessToken: token,
+  };
+}
+
+async function executeRefreshRequest(): Promise<AuthResponse> {
+  const startGeneration = authGeneration;
+  const response = await fetch(`${API_BASE}/auth/refresh`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: new Headers({
+      'X-Requested-With': 'EventPass',
+    }),
+  });
+
+  if (!response.ok) {
+    if (startGeneration === authGeneration) {
+      memoryAccessToken = null;
+    }
+    throw await parseErrorResponse(response);
+  }
+
+  const raw = (await response.json()) as AuthResponse;
+  const normalized = normalizeAuthPayload(raw);
+
+  // If the user logged out or switched accounts while refresh was in flight, discard stale result.
+  if (startGeneration !== authGeneration) {
+    throw new ApiError(401, 'SESSION_INVALIDATED', 'Session state changed during refresh');
+  }
+
+  memoryAccessToken = normalized.token;
+  sessionRefreshedHandler?.(normalized);
+  return normalized;
+}
+
+/**
+ * Coalesces simultaneous refresh attempts into one backend rotation call so concurrent
+ * expired requests do not trigger spurious refresh-token reuse detection.
+ */
+export async function refreshSessionApi(): Promise<AuthResponse> {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
+
+  refreshInFlight = executeRefreshRequest().finally(() => {
+    refreshInFlight = null;
+  });
+
+  return refreshInFlight;
+}
+
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  allowRetry = true
+): Promise<T> {
   const headers = new Headers(init.headers);
+  headers.set('X-Requested-With', 'EventPass');
   if (!headers.has('Content-Type') && init.body) {
     headers.set('Content-Type', 'application/json');
   }
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+  if (memoryAccessToken) {
+    headers.set('Authorization', `Bearer ${memoryAccessToken}`);
+  } else {
+    headers.delete('Authorization');
   }
 
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
+    credentials: 'include',
     headers,
   });
 
-  const isJson = response.headers.get('content-type')?.includes('application/json');
-  const data = isJson ? await response.json() : null;
+  if (response.status === 401 && !SKIP_REFRESH_PATHS.has(path)) {
+    if (allowRetry) {
+      try {
+        await refreshSessionApi();
+      } catch (refreshError) {
+        memoryAccessToken = null;
+        sessionExpiredHandler?.();
+        throw refreshError;
+      }
+      return request<T>(path, init, false);
+    }
 
-  if (!response.ok) {
-    const errObj = data?.error;
-    const message =
-      errObj?.details?.[0]?.message ||
-      errObj?.message ||
-      `Request failed with status ${response.status}`;
-    throw new ApiError(response.status, errObj?.code || 'REQUEST_ERROR', message);
+    memoryAccessToken = null;
+    sessionExpiredHandler?.();
+    throw await parseErrorResponse(response);
   }
 
-  return data as T;
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  const isJson = response.headers.get('content-type')?.includes('application/json');
+  return (isJson ? await response.json() : null) as T;
 }
 
 export async function loginApi(email: string, password: string): Promise<AuthResponse> {
-  return request<AuthResponse>('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({ email, password }),
-  });
+  const raw = await request<AuthResponse>(
+    '/auth/login',
+    {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    },
+    false
+  );
+  const normalized = normalizeAuthPayload(raw);
+  setAccessToken(normalized.token);
+  return normalized;
 }
 
 export async function registerApi(
@@ -85,10 +194,29 @@ export async function registerApi(
   email: string,
   password: string
 ): Promise<AuthResponse> {
-  return request<AuthResponse>('/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({ name, email, password }),
-  });
+  const raw = await request<AuthResponse>(
+    '/auth/register',
+    {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password }),
+    },
+    false
+  );
+  const normalized = normalizeAuthPayload(raw);
+  setAccessToken(normalized.token);
+  return normalized;
+}
+
+export async function logoutApi(allDevices = false): Promise<void> {
+  authGeneration += 1;
+  memoryAccessToken = null;
+  await request<{ message: string }>(
+    allDevices ? '/auth/logout-all' : '/auth/logout',
+    {
+      method: 'POST',
+    },
+    false
+  );
 }
 
 export async function fetchEvents(includePast = false): Promise<EventItem[]> {
@@ -171,9 +299,8 @@ export async function cancelBooking(
   );
 }
 
-
 export async function fetchPublicEvents(): Promise<EventItem[]> {
-  const data = await request<{ events: EventItem[] }>('/public/events');
+  const data = await request<{ events: EventItem[] }>('/public/events', {}, false);
   return data.events;
 }
 
