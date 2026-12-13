@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useDismissible';
 import type { CreateEventPayload, EventItem } from '../types';
 
 interface EventFormModalProps {
@@ -34,6 +35,10 @@ export function EventFormModal({ initialEvent, onClose, onSave }: EventFormModal
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  useEscapeKey(true, () => {
+    if (!submitting) onClose();
+  });
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -63,6 +68,11 @@ export function EventFormModal({ initialEvent, onClose, onSave }: EventFormModal
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting) {
+          onClose();
+        }
+      }}
     >
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">

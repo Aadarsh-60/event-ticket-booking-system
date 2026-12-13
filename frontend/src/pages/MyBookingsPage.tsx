@@ -30,6 +30,12 @@ export function MyBookingsPage() {
     void loadBookings();
   }, [loadBookings]);
 
+  useEffect(() => {
+    if (!toast) return;
+    const timerId = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(timerId);
+  }, [toast]);
+
   async function handleCancel(bookingId: string) {
     setCancellingId(bookingId);
     setError(null);
@@ -47,7 +53,6 @@ export function MyBookingsPage() {
         )
       );
       setToast('Booking cancelled and seats returned to event inventory.');
-      setTimeout(() => setToast(null), 5000);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to cancel booking');
     } finally {

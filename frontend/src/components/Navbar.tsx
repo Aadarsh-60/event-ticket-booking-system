@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { fetchMyBookings } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useDismissible } from '../hooks/useDismissible';
 import type { BookingItem } from '../types';
 
 function getInitials(name: string): string {
@@ -34,6 +35,15 @@ export function Navbar() {
 
   const profileRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
+  const mobileHeaderRef = useRef<HTMLElement>(null);
+
+  const closeProfileMenu = useCallback(() => setProfileMenuOpen(false), []);
+  const closeNotifications = useCallback(() => setNotificationsOpen(false), []);
+  const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
+
+  useDismissible(profileRef, profileMenuOpen, closeProfileMenu);
+  useDismissible(notifRef, notificationsOpen, closeNotifications);
+  useDismissible(mobileHeaderRef, mobileMenuOpen, closeMobileMenu);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -48,19 +58,6 @@ export function Navbar() {
       window.scrollTo(0, 0);
     }
   }, [location.pathname, location.hash]);
-
-  useEffect(() => {
-    function handleOutsideClick(e: MouseEvent) {
-      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
-        setProfileMenuOpen(false);
-      }
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
-        setNotificationsOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
 
   useEffect(() => {
     if (!user || user.role === 'admin') {
@@ -101,7 +98,10 @@ export function Navbar() {
 
   if (!user) {
     return (
-      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#0d0e24]/95 text-white backdrop-blur-md">
+      <header
+        ref={mobileHeaderRef}
+        className="sticky top-0 z-50 border-b border-white/10 bg-[#0d0e24]/95 text-white backdrop-blur-md"
+      >
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
           <Link to="/" className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight text-white">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-md shadow-indigo-600/30">

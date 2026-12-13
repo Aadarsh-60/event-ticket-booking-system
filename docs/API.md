@@ -21,8 +21,8 @@ Every request/response carries an `X-Request-Id` correlation header. Authenticat
 | Status | Error Code | When Returned |
 | :--- | :--- | :--- |
 | `400` | `VALIDATION_ERROR` | Invalid JSON, Zod body/query/param validation error, past event booking/cancel |
-| `401` | `UNAUTHORIZED` | Missing/expired/tampered JWT, logged-out session, disabled or deleted account |
-| `403` | `FORBIDDEN` | Non-admin hitting admin endpoint, or cancelling another user's booking |
+| `401` | `UNAUTHORIZED` | Missing/expired/tampered JWT, reused/expired refresh cookie, logged-out session, disabled or deleted account |
+| `403` | `FORBIDDEN` | Non-admin hitting admin endpoint, cancelling another user's booking, or cross-origin CSRF rejection |
 | `404` | `NOT_FOUND` | Nonexistent event, booking, or unmatched endpoint |
 | `409` | `CONFLICT` | Duplicate email/eventCode, insufficient seats, capacity < reserved, booked event delete, cancelled event booking, mismatched `Idempotency-Key` |
 | `413` | `PAYLOAD_TOO_LARGE` | Request body exceeds `100kb` limit |
@@ -77,10 +77,13 @@ Supports optional `sortBy` (`dateTime | ticketPrice | name | seatsAvailable`), `
 
 ## 2. Authentication & Session Management
 
-Rate-limited on `POST /api/auth/register` and `POST /api/auth/login` (`AUTH_RATE_LIMIT_MAX` per `AUTH_RATE_LIMIT_WINDOW_MS`).
+- **Access Tokens**: Short-lived HS256 JWTs (`JWT_EXPIRES_IN`, default `15m`) kept exclusively in frontend memory and sent via `Authorization: Bearer <token>`.
+- **Refresh Tokens**: Opaque random secrets delivered solely inside `HttpOnly; SameSite=Lax; Path=/api/auth` (`Secure` in production / `COOKIE_SECURE=true`) cookies (`ep_refresh_token`) and stored SHA-256 hashed in `refresh_sessions` (`REFRESH_TOKEN_EXPIRES_DAYS`, default `7`).
+- **Cache & CSRF Protection**: `/api/auth/*`, `/api/events/*`, `/api/bookings/*`, and `/api/admin/*` return `Cache-Control: no-store, no-cache, must-revalidate, private`, and cookie auth state transitions enforce `Origin`/`Referer` allowlist verification (`403 FORBIDDEN`).
+- Rate-limited on `POST /api/auth/register`, `POST /api/auth/login` (`AUTH_RATE_LIMIT_MAX`), and `POST /api/auth/refresh`.
 
 ### `POST /api/auth/register`
-Registers a new attendee (`role` is always `'user'`). Passwords must be `8–72` UTF-8 bytes with uppercase, lowercase, and digit characters.
+Registers a new attendee (`role` is always `'user'`), sets `ep_refresh_token` HttpOnly cookie, and returns `{ user, token, accessToken, expiresIn }`. Passwords must be `8–72` UTF-8 bytes with uppercase, lowercase, and digit characters.
 
 **Request**
 ```json
@@ -102,11 +105,15 @@ Registers a new attendee (`role` is always `'user'`). Passwords must be `8–72`
     "isActive": true,
     "createdAt": "2026-12-13T06:00:00.000Z"
   },
-  "token": "eyJhbGciOiJIUzI1NiIs..."
+  "token": "eyJhbGciOiJIUzI1NiIs...",
+  "accessToken": "eyJhbGciOiJIUzI1NiIs...",
+  "expiresIn": "15m"
 }
 ```
 
 ### `POST /api/auth/login`
+Authenticates user credentials, issues an independent device `family_id` in `refresh_sessions`, sets `ep_refresh_token` HttpOnly cookie, and returns `{ user, token, accessToken, expiresIn }`.
+
 **Request**
 ```json
 {
@@ -114,14 +121,27 @@ Registers a new attendee (`role` is always `'user'`). Passwords must be `8–72`
   "password": "StrongPassword123"
 }
 ```
-**200 OK**: Same `{ user, token }` payload.
+**200 OK**: Same `{ user, token, accessToken, expiresIn }` payload plus `Set-Cookie: ep_refresh_token=...; HttpOnly; SameSite=Lax; Path=/api/auth`.
 
-### `POST /api/auth/logout` *(Protected)*
-Increments server-side `token_version`, invalidating active JWTs across sessions.
+### `POST /api/auth/refresh` *(Cookie + CSRF Origin Guard)*
+Rotates the `ep_refresh_token` cookie atomically via `FOR UPDATE`, coalescing concurrent in-flight requests for the same token and revoking the entire device `family_id` (`401`) if a previously rotated token is replayed sequentially.
+
+**200 OK**: `{ user, token, accessToken, expiresIn }` with rotated `Set-Cookie: ep_refresh_token=...`.
+
+### `POST /api/auth/logout` *(CSRF Origin Guard)*
+Revokes the current device session family (from `ep_refresh_token` cookie and/or Bearer `sid`) without disturbing the user's other devices, and clears `ep_refresh_token`.
 
 **200 OK**
 ```json
 { "message": "Logged out successfully" }
+```
+
+### `POST /api/auth/logout-all` *(Protected + CSRF Origin Guard)*
+Increments `token_version` and revokes every active row in `refresh_sessions` for the authenticated user across all devices, clearing `ep_refresh_token`.
+
+**200 OK**
+```json
+{ "message": "Logged out from all devices" }
 ```
 
 ### `GET /api/auth/me` & `PATCH /api/auth/me` *(Protected)*
@@ -221,3 +241,4 @@ Atomically locks booking + event rows (`FOR UPDATE`), verifies ownership (`403`)
 
 ### `GET /api/admin/dashboard` *(Admin)*
 Returns real PostgreSQL aggregations (`summary`, `categoryDistribution`, `bookingTrends`, `eventBookingStats`, `bookings`, `attendees`).
+

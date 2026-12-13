@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useDismissible';
 import type { EventItem } from '../types';
 
 interface AddSeatsModalProps {
@@ -12,6 +13,10 @@ export function AddSeatsModal({ event, onClose, onConfirm }: AddSeatsModalProps)
   const [seats, setSeats] = useState('50');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEscapeKey(true, () => {
+    if (!submitting) onClose();
+  });
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -38,6 +43,11 @@ export function AddSeatsModal({ event, onClose, onConfirm }: AddSeatsModalProps)
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting) {
+          onClose();
+        }
+      }}
     >
       <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">

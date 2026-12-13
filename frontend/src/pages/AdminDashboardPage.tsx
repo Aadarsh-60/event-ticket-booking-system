@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   Bell,
@@ -36,6 +36,7 @@ import {
 } from '../components/admin/AdminCharts';
 import { AdminEventsSection } from '../components/admin/AdminEventsSection';
 import { useAuth } from '../context/AuthContext';
+import { useDismissible, useEscapeKey } from '../hooks/useDismissible';
 import type { AdminDashboardData, CreateEventPayload, EventItem } from '../types';
 import { ProfilePage } from './ProfilePage';
 
@@ -52,6 +53,7 @@ const PAGE_SIZE = 8;
 export function AdminDashboardPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   async function handleSignOut() {
     setProfileOpen(false);
@@ -68,6 +70,23 @@ export function AdminDashboardPage() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
+  const notifRef = useRef<HTMLDivElement>(null);
+  const profileRef = useRef<HTMLDivElement>(null);
+  const closeNotif = useCallback(() => setNotifOpen(false), []);
+  const closeProfile = useCallback(() => setProfileOpen(false), []);
+  const closeMobile = useCallback(() => setMobileOpen(false), []);
+  const closeDeleteModal = useCallback(() => setDeleteTarget(null), []);
+
+  useDismissible(notifRef, notifOpen, closeNotif);
+  useDismissible(profileRef, profileOpen, closeProfile);
+  useEscapeKey(mobileOpen, closeMobile);
+
+  useEffect(() => {
+    setNotifOpen(false);
+    setProfileOpen(false);
+    setMobileOpen(false);
+  }, [activeTab, pathname]);
+
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null);
   const [events, setEvents] = useState<EventItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,6 +96,8 @@ export function AdminDashboardPage() {
   const [formModalEvent, setFormModalEvent] = useState<EventItem | null | undefined>(undefined);
   const [addSeatsTarget, setAddSeatsTarget] = useState<EventItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<EventItem | null>(null);
+
+  useEscapeKey(Boolean(deleteTarget), closeDeleteModal);
 
   // Bookings & Attendees filter/pagination
   const [bookingSearch, setBookingSearch] = useState('');
@@ -311,7 +332,7 @@ export function AdminDashboardPage() {
             </button>
 
             {/* Notifications */}
-            <div className="relative">
+            <div className="relative" ref={notifRef}>
               <button
                 type="button"
                 aria-label="Admin notifications"
@@ -357,7 +378,7 @@ export function AdminDashboardPage() {
             </div>
 
             {/* Admin Profile Dropdown */}
-            <div className="relative">
+            <div className="relative" ref={profileRef}>
               <button
                 type="button"
                 aria-label="Admin profile menu"
@@ -394,6 +415,7 @@ export function AdminDashboardPage() {
                   </button>
                   <Link
                     to="/events"
+                    onClick={() => setProfileOpen(false)}
                     className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-100"
                   >
                     <CalendarDays className="h-4 w-4 text-slate-500" />
@@ -950,6 +972,11 @@ export function AdminDashboardPage() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setDeleteTarget(null);
+            }
+          }}
         >
           <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
             <h2 className="text-lg font-bold text-slate-900">Delete Event?</h2>

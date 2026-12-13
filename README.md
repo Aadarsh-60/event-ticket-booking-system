@@ -7,7 +7,7 @@ A full-stack **Event Ticket Booking System** built with **Node.js, TypeScript, E
 ## Features
 
 ### Backend REST API
-- **Authentication, Sessions & RBAC (`JWT` + `bcryptjs`)**: User registration (`POST /api/auth/register`) with `8–72` byte complexity validation, login (`POST /api/auth/login`), server-side session revocation (`POST /api/auth/logout`), authenticated profile read & update (`GET /api/auth/me`, `PATCH /api/auth/me`), DB-verified active user checks on every request, role-based access control (`user` / `admin`), privilege-escalation protection, and fixed-window auth rate limiting (`429`).
+- **Authentication, Refresh Sessions & RBAC (`JWT` + HttpOnly Cookies + `bcryptjs`)**: User registration (`POST /api/auth/register`) with `8–72` byte complexity validation, login (`POST /api/auth/login`), short-lived `15m` access tokens paired with DB-persisted SHA-256 hashed refresh token families in `refresh_sessions` (`POST /api/auth/refresh` atomic rotation + concurrent coalescing + reuse family revocation), per-device logout (`POST /api/auth/logout`) and cross-device revocation (`POST /api/auth/logout-all`), CSRF `Origin`/`Referer` validation, `Cache-Control: no-store` response headers, live DB checks on every request, RBAC (`user`/`admin`), and rate limiting (`429`).
 - **Admin Dashboard Analytics (`GET /api/admin/dashboard`)**: Admin-only real PostgreSQL aggregations across events, confirmed/cancelled bookings, booked seats, booking value, daily booking trends, category distribution, and attendee activity.
 - **Event Management**:
   - Admin-only creation (`POST /api/events` rejecting past dates & zero capacity), atomic `FOR UPDATE` updates (`PUT /api/events/:id` protecting `totalSeats >= reservedSeats`), atomic cancellation (`POST /api/events/:id/cancel`), booking-safe deletion (`DELETE /api/events/:id` enforcing `ON DELETE RESTRICT`), and seat replenishment (`POST /api/events/:id/add-seats`).
@@ -91,6 +91,7 @@ Review `backend/.env` (defaults connect directly to the Docker PostgreSQL contai
 - `PORT=4000`
 - `DATABASE_URL=postgresql://postgres:postgres@localhost:5433/event_booking`
 - `JWT_SECRET=...` (replace with a 32+ character secret for production)
+- `JWT_EXPIRES_IN=15m` (`REFRESH_TOKEN_EXPIRES_DAYS=7`, `COOKIE_SECURE=false` for local HTTP dev)
 - `CORS_ORIGIN=http://localhost:5173`
 
 Run the idempotent database seed (migrations & seed also run automatically on server boot when `AUTO_SEED` is not `'false'`):
@@ -142,7 +143,7 @@ npm run typecheck
 npm run build
 ```
 
-See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete test breakdown (103/103 tests passing, 91.05% backend line coverage).
+See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete test breakdown (124/124 tests passing across 24 test files, 90.99% backend line coverage).
 
 ---
 
@@ -154,9 +155,11 @@ See [docs/API.md](docs/API.md) for complete request/response JSON examples and e
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/health` | Public | Database connectivity health probe (`200 ok` / `503 error`) |
 | `GET` | `/api/public/events` | Public | Read-only upcoming scheduled events (supports sort/pagination) |
-| `POST` | `/api/auth/register` | Public | Register a new standard user (`role: 'user'`, rate-limited) |
-| `POST` | `/api/auth/login` | Public | Authenticate user and receive JWT (rate-limited) |
-| `POST` | `/api/auth/logout` | Protected | Revoke active user JWT sessions via `token_version` increment |
+| `POST` | `/api/auth/register` | Public | Register a new standard user (`role: 'user'`), issue JWT + HttpOnly refresh cookie |
+| `POST` | `/api/auth/login` | Public | Authenticate user, start device session family, issue JWT + HttpOnly cookie |
+| `POST` | `/api/auth/refresh` | Cookie + CSRF | Rotate refresh cookie atomically, detect reuse, and issue fresh access token |
+| `POST` | `/api/auth/logout` | Cookie / Bearer + CSRF | Revoke current device session family and clear refresh cookie |
+| `POST` | `/api/auth/logout-all` | Protected + CSRF | Revoke all device sessions and bump `token_version` for current user |
 | `GET` | `/api/auth/me` | Protected | Fetch the authenticated user's profile |
 | `PATCH` | `/api/auth/me` | Protected | Update profile name or change password |
 | `GET` | `/api/admin/dashboard` | Admin | Fetch real KPI summary, trends, category breakdown, bookings, and attendees |

@@ -96,6 +96,12 @@ export function DashboardPage() {
     }
   }
 
+  useEffect(() => {
+    if (!toast) return;
+    const timerId = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(timerId);
+  }, [toast]);
+
   async function handleConfirmBooking(eventId: string, tickets: number) {
     const result = await bookTickets(eventId, tickets);
     setEvents((prev) =>
@@ -104,7 +110,6 @@ export function DashboardPage() {
       )
     );
     setToast(`Confirmed ${tickets} ticket${tickets > 1 ? 's' : ''}! View in My Bookings.`);
-    setTimeout(() => setToast(null), 5000);
   }
 
   const categoryChips = useMemo(() => {

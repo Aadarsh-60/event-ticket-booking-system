@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Calendar, MapPin, ShieldCheck, Ticket, Users, X } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useDismissible';
 import type { EventItem } from '../types';
 import { getEventImage } from '../utils/eventMedia';
 
@@ -13,6 +14,10 @@ export function BookingModal({ event, onClose, onConfirm }: BookingModalProps) {
   const [tickets, setTickets] = useState<string>('1');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEscapeKey(true, () => {
+    if (!submitting) onClose();
+  });
 
   const parsedTickets = Number(tickets);
   const isValidCount =
@@ -51,6 +56,11 @@ export function BookingModal({ event, onClose, onConfirm }: BookingModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="booking-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !submitting) {
+          onClose();
+        }
+      }}
     >
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white shadow-2xl">
         <div className="relative h-40 overflow-hidden bg-slate-900">
