@@ -44,9 +44,21 @@ export interface CreateEventInput {
   status?: EventStatus;
 }
 
-export type UpdateEventInput = Partial<Omit<CreateEventInput, 'id'>>;
+export type UpdateEventInput = Partial<Omit<CreateEventInput, 'id' | 'status'>>;
 
-export interface EventSearchFilters {
+export type EventSortField = 'dateTime' | 'ticketPrice' | 'name' | 'seatsAvailable';
+export type SortOrder = 'asc' | 'desc';
+
+export interface EventQueryOptions {
+  includePast?: boolean;
+  includeCancelled?: boolean;
+  sortBy?: EventSortField;
+  sortOrder?: SortOrder;
+  page?: number;
+  limit?: number;
+}
+
+export interface EventSearchFilters extends EventQueryOptions {
   name?: string;
   venue?: string;
   category?: string;
@@ -54,17 +66,27 @@ export interface EventSearchFilters {
   endDate?: string;
   minPrice?: number;
   maxPrice?: number;
-  includePast?: boolean;
+}
+
+export interface PaginatedEventsResult {
+  events: EventEntity[];
+  total: number;
+}
+
+export interface EventCancelResult {
+  event: EventEntity;
+  cancelledBookingsCount: number;
 }
 
 export interface IEventRepository {
   create(input: CreateEventInput): Promise<EventEntity>;
   findById(id: string): Promise<EventEntity | null>;
   findByCode(eventCode: string): Promise<EventEntity | null>;
-  findUpcoming(nowIso: string, includePast?: boolean): Promise<EventEntity[]>;
-  search(filters: EventSearchFilters, nowIso: string): Promise<EventEntity[]>;
-  update(id: string, patch: UpdateEventInput): Promise<EventEntity | null>;
-  delete(id: string): Promise<boolean>;
+  findUpcoming(nowIso: string, options?: EventQueryOptions): Promise<PaginatedEventsResult>;
+  search(filters: EventSearchFilters, nowIso: string): Promise<PaginatedEventsResult>;
+  updateAtomic(id: string, patch: UpdateEventInput, nowIso: string): Promise<EventEntity | null>;
+  cancelEventAtomic(id: string, nowIso: string): Promise<EventCancelResult | null>;
+  deleteAtomic(id: string): Promise<boolean>;
 }
 
 export interface BookTicketsInput {
@@ -73,11 +95,13 @@ export interface BookTicketsInput {
   eventId: string;
   tickets: number;
   nowIso: string;
+  idempotencyKey?: string;
 }
 
 export interface BookingMutationResult {
   booking: BookingEntity;
   updatedEvent: EventEntity;
+  replayed?: boolean;
 }
 
 export interface IBookingRepository {

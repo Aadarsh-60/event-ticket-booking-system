@@ -33,7 +33,7 @@ describe('Database Seeder (Integration)', () => {
 
     const eventRepo = new PostgresEventRepository(dbCtx.dbManager);
     const upcoming = await eventRepo.findUpcoming(new Date().toISOString());
-    expect(upcoming.length).toBeGreaterThanOrEqual(4);
+    expect(upcoming.events.length).toBeGreaterThanOrEqual(4);
 
     const secondResult = await seedDatabase(dbCtx.dbManager, {
       adminName: 'System Admin',
@@ -44,7 +44,8 @@ describe('Database Seeder (Integration)', () => {
 
     expect(secondResult.adminCreated).toBe(false);
     expect(secondResult.eventsCreated).toBe(0);
-    expect(await eventRepo.findUpcoming(new Date().toISOString())).toHaveLength(upcoming.length);
+    const afterSecond = await eventRepo.findUpcoming(new Date().toISOString());
+    expect(afterSecond.events).toHaveLength(upcoming.events.length);
   });
 
   it('should not seed hardcoded demo accounts in production and should require explicit admin password', async () => {

@@ -48,6 +48,10 @@ export class PostgresBookingRepository implements IBookingRepository {
         throw new NotFoundError('Event not found');
       }
 
+      if (eventRow.status === 'cancelled') {
+        throw new ConflictError('Cancelled events cannot be booked');
+      }
+
       if (toIso(eventRow.date_time) <= input.nowIso) {
         throw new ValidationError('Past or already-started events cannot be booked');
       }

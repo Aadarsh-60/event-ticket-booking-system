@@ -73,19 +73,12 @@ describe('Bookings & Seat Inventory Integration (/api/events/:id/book, /add-seat
       });
     futureEventId = futureRes.body.event.id;
 
-    const pastRes = await request(app)
-      .post('/api/events')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        eventCode: 'OLD-2021',
-        name: 'Past Play',
-        venue: 'City Theatre',
-        category: 'theatre',
-        dateTime: '2021-03-10T18:00:00.000Z',
-        ticketPrice: 40,
-        seatsAvailable: 20,
-      });
-    pastEventId = pastRes.body.event.id;
+    pastEventId = 'old-play-2021';
+    await dbCtx.dbManager.query(
+      `INSERT INTO events (id, event_code, name, venue, category, date_time, ticket_price, total_seats, seats_available, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'scheduled')`,
+      [pastEventId, 'OLD-2021', 'Past Play', 'City Theatre', 'theatre', '2021-03-10T18:00:00.000Z', 40, 20, 20]
+    );
   });
 
   afterEach(async () => {

@@ -4,9 +4,18 @@ import type { IEventRepository, EventSearchFilters } from '../../src/repositorie
 import type { EventEntity } from '../../src/domain/types';
 import { ConflictError, NotFoundError, ValidationError } from '../../src/domain/errors';
 
-function createMockEventRepo(): IEventRepository {
+interface MockRepoHandle {
+  repo: IEventRepository;
+  setReservedSeats: (eventId: string, reserved: number) => void;
+  setBookingCount: (eventId: string, count: number) => void;
+}
+
+function createMockEventRepo(): MockRepoHandle {
   const events: EventEntity[] = [];
-  return {
+  const reservedByEvent = new Map<string, number>();
+  const bookingsByEvent = new Map<string, number>();
+
+  const repo: IEventRepository = {
     create: vi.fn(async (input) => {
       if (events.some((e) => e.eventCode.toLowerCase() === input.eventCode.toLowerCase())) {
         throw new ConflictError(`Event code "${input.eventCode}" already exists`);
@@ -25,13 +34,16 @@ function createMockEventRepo(): IEventRepository {
     findByCode: vi.fn(
       async (code) => events.find((e) => e.eventCode.toLowerCase() === code.toLowerCase()) ?? null
     ),
-    findUpcoming: vi.fn(async (nowIso, includePast = false) =>
-      events
-        .filter((e) => (includePast ? true : e.dateTime > nowIso))
-        .sort((a, b) => a.dateTime.localeCompare(b.dateTime))
-    ),
+    findUpcoming: vi.fn(async (nowIso, options = {}) => {
+      const filtered = events
+        .filter((e) => (options.includeCancelled ? true : e.status === 'scheduled'))
+        .filter((e) => (options.includePast ? true : e.dateTime > nowIso))
+        .sort((a, b) => a.dateTime.localeCompare(b.dateTime));
+      return { events: filtered, total: filtered.length };
+    }),
     search: vi.fn(async (filters: EventSearchFilters, nowIso: string) => {
-      return events.filter((e) => {
+      const filtered = events.filter((e) => {
+        if (!filters.includeCancelled && e.status !== 'scheduled') return false;
         if (!filters.includePast && e.dateTime <= nowIso) return false;
         if (filters.name && !e.name.toLowerCase().includes(filters.name.toLowerCase())) return false;
         if (filters.venue && !e.venue.toLowerCase().includes(filters.venue.toLowerCase())) return false;
@@ -42,10 +54,18 @@ function createMockEventRepo(): IEventRepository {
         if (filters.maxPrice !== undefined && e.ticketPrice > filters.maxPrice) return false;
         return true;
       });
+      return { events: filtered, total: filtered.length };
     }),
-    update: vi.fn(async (id, patch) => {
+    updateAtomic: vi.fn(async (id, patch, nowIso) => {
       const idx = events.findIndex((e) => e.id === id);
       if (idx === -1) return null;
+      const existing = events[idx];
+      if (existing.status === 'cancelled') {
+        throw new ConflictError('Cancelled events cannot be modified');
+      }
+      if (existing.dateTime <= nowIso) {
+        throw new ConflictError('Past or already-started events cannot be modified');
+      }
       if (
         patch.eventCode &&
         events.some(
@@ -54,25 +74,75 @@ function createMockEventRepo(): IEventRepository {
       ) {
         throw new ConflictError(`Event code "${patch.eventCode}" already exists`);
       }
-      events[idx] = { ...events[idx], ...patch, updatedAt: new Date().toISOString() };
+      const reserved = reservedByEvent.get(id) ?? 0;
+      let nextTotalSeats = existing.totalSeats;
+      let nextSeatsAvailable = existing.seatsAvailable;
+      if (patch.totalSeats !== undefined) {
+        if (patch.totalSeats < reserved) {
+          throw new ConflictError(
+            `Cannot reduce event capacity (${patch.totalSeats}) below already reserved seats (${reserved})`
+          );
+        }
+        nextTotalSeats = patch.totalSeats;
+        nextSeatsAvailable = patch.seatsAvailable ?? patch.totalSeats - reserved;
+      } else if (patch.seatsAvailable !== undefined) {
+        if (reserved === 0 && patch.seatsAvailable < 1) {
+          throw new ValidationError('Event total capacity must be at least 1 seat');
+        }
+        nextSeatsAvailable = patch.seatsAvailable;
+        nextTotalSeats = Math.max(reserved + patch.seatsAvailable, 1);
+      }
+      events[idx] = {
+        ...existing,
+        ...patch,
+        totalSeats: nextTotalSeats,
+        seatsAvailable: nextSeatsAvailable,
+        updatedAt: nowIso,
+      };
       return events[idx];
     }),
-    delete: vi.fn(async (id) => {
+    cancelEventAtomic: vi.fn(async (id, nowIso) => {
+      const idx = events.findIndex((e) => e.id === id);
+      if (idx === -1) return null;
+      if (events[idx].status === 'cancelled') {
+        throw new ConflictError('Event has already been cancelled');
+      }
+      if (events[idx].dateTime <= nowIso) {
+        throw new ValidationError('Past or already-started events cannot be cancelled');
+      }
+      events[idx] = {
+        ...events[idx],
+        status: 'cancelled',
+        seatsAvailable: events[idx].totalSeats,
+        updatedAt: nowIso,
+      };
+      return { event: events[idx], cancelledBookingsCount: reservedByEvent.get(id) ? 1 : 0 };
+    }),
+    deleteAtomic: vi.fn(async (id) => {
       const idx = events.findIndex((e) => e.id === id);
       if (idx === -1) return false;
+      if ((bookingsByEvent.get(id) ?? 0) > 0 || (reservedByEvent.get(id) ?? 0) > 0) {
+        throw new ConflictError('Cannot delete an event with existing bookings; cancel the event instead');
+      }
       events.splice(idx, 1);
       return true;
     }),
   };
+
+  return {
+    repo,
+    setReservedSeats: (id, reserved) => reservedByEvent.set(id, reserved),
+    setBookingCount: (id, count) => bookingsByEvent.set(id, count),
+  };
 }
 
 describe('EventService (Unit Tests)', () => {
-  let repo: IEventRepository;
+  let handle: MockRepoHandle;
   let service: EventService;
 
   beforeEach(() => {
-    repo = createMockEventRepo();
-    service = new EventService(repo);
+    handle = createMockEventRepo();
+    service = new EventService(handle.repo);
   });
 
   it('should create an event with normalized eventCode, category, and UTC ISO dateTime', async () => {
@@ -164,5 +234,53 @@ describe('EventService (Unit Tests)', () => {
         endDate: '2027-10-01T00:00:00.000Z',
       })
     ).rejects.toThrow(ValidationError);
+  });
+
+  it('should reject past-date creation, zero capacity creation, capacity reduction below reserved seats, and deleting booked events', async () => {
+    await expect(
+      service.createEvent({
+        eventCode: 'PAST-1',
+        name: 'Past Show',
+        venue: 'Old Hall',
+        category: 'concert',
+        dateTime: '2020-01-01T19:00:00.000Z',
+        ticketPrice: 50,
+        seatsAvailable: 100,
+      })
+    ).rejects.toThrow(ValidationError);
+
+    await expect(
+      service.createEvent({
+        eventCode: 'ZERO-1',
+        name: 'Empty Room',
+        venue: 'Hall',
+        category: 'concert',
+        dateTime: '2028-01-01T19:00:00.000Z',
+        ticketPrice: 50,
+        seatsAvailable: 0,
+      })
+    ).rejects.toThrow(ValidationError);
+
+    const created = await service.createEvent({
+      eventCode: 'CAP-1',
+      name: 'Booked Show',
+      venue: 'Main Arena',
+      category: 'concert',
+      dateTime: '2028-02-01T19:00:00.000Z',
+      ticketPrice: 50,
+      seatsAvailable: 50,
+    });
+
+    handle.setReservedSeats(created.id, 30);
+    handle.setBookingCount(created.id, 2);
+
+    await expect(service.updateEvent(created.id, { totalSeats: 20 })).rejects.toThrow(ConflictError);
+    await expect(service.deleteEvent(created.id)).rejects.toThrow(ConflictError);
+
+    const cancelled = await service.cancelEvent(created.id);
+    expect(cancelled.event.status).toBe('cancelled');
+    await expect(service.updateEvent(created.id, { name: 'Rename Cancelled' })).rejects.toThrow(
+      ConflictError
+    );
   });
 });

@@ -18,7 +18,8 @@ import { PostgresUserRepository } from './repositories/user.repository';
 import { createAdminRouter } from './routes/admin.routes';
 import { createAuthRouter } from './routes/auth.routes';
 import { createBookingRouter, createEventBookingRouter } from './routes/booking.routes';
-import { createEventRouter } from './routes/event.routes';
+import { createEventRouter, listEventsQuerySchema } from './routes/event.routes';
+import { validateQuery } from './middleware/validate.middleware';
 import { AdminService } from './services/admin.service';
 import { AuthService } from './services/auth.service';
 import { BookingService } from './services/booking.service';
@@ -76,10 +77,20 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
   const adminController = new AdminController(adminService);
 
   // Public read-only upcoming events catalog for unauthenticated landing page browsing
-  app.get('/api/public/events', async (_req, res, next) => {
+  app.get('/api/public/events', validateQuery(listEventsQuerySchema), async (_req, res, next) => {
     try {
-      const events = await eventService.getUpcomingEvents(false);
-      res.status(200).json({ events });
+      const query = res.locals.validatedQuery as
+        | { sortBy?: 'dateTime' | 'ticketPrice' | 'name' | 'seatsAvailable'; sortOrder?: 'asc' | 'desc'; page?: number; limit?: number }
+        | undefined;
+      const result = await eventService.getUpcomingEvents({
+        includePast: false,
+        includeCancelled: false,
+        sortBy: query?.sortBy,
+        sortOrder: query?.sortOrder,
+        page: query?.page,
+        limit: query?.limit,
+      });
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }
