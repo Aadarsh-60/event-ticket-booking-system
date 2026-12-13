@@ -29,11 +29,62 @@ interface BookingWithEventRow extends BookingRow {
   event_ticket_price: number | string;
 }
 
+interface IdempotencyRow {
+  event_id: string;
+  tickets: number;
+  booking_id: string;
+}
+
 export class PostgresBookingRepository implements IBookingRepository {
   constructor(private readonly dbManager: DatabaseManager) {}
 
   public async bookTicketsAtomic(input: BookTicketsInput): Promise<BookingMutationResult> {
     return this.dbManager.runInTransaction(async (client) => {
+      if (input.idempotencyKey) {
+        // Serialize duplicate concurrent retries from the same user carrying identical key.
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, [
+          input.userId,
+          input.idempotencyKey,
+        ]);
+
+        const existingKeyRes = await client.query<IdempotencyRow>(
+          `SELECT event_id, tickets, booking_id
+           FROM booking_idempotency_keys
+           WHERE user_id = $1 AND idempotency_key = $2`,
+          [input.userId, input.idempotencyKey]
+        );
+
+        const existingKey = existingKeyRes.rows[0];
+        if (existingKey) {
+          if (
+            existingKey.event_id !== input.eventId ||
+            Number(existingKey.tickets) !== input.tickets
+          ) {
+            throw new ConflictError(
+              'Idempotency-Key cannot be reused with different booking details'
+            );
+          }
+
+          const [bookingRes, eventRes] = await Promise.all([
+            client.query<BookingRow>(
+              `SELECT id, user_id, event_id, tickets, total_price, status, booked_at, cancelled_at
+               FROM bookings WHERE id = $1`,
+              [existingKey.booking_id]
+            ),
+            client.query<EventRow>(
+              `SELECT ${EVENT_SELECT_COLUMNS} FROM events WHERE id = $1`,
+              [existingKey.event_id]
+            ),
+          ]);
+
+          return {
+            booking: mapBookingRow(bookingRes.rows[0]),
+            updatedEvent: mapEventRow(eventRes.rows[0]),
+            replayed: true,
+          };
+        }
+      }
+
       // Acquire row-level lock on the event to serialize concurrent seat reservations.
       const eventQuery = await client.query<EventRow>(
         `SELECT ${EVENT_SELECT_COLUMNS}
@@ -84,6 +135,14 @@ export class PostgresBookingRepository implements IBookingRepository {
         [input.bookingId, input.userId, input.eventId, input.tickets, totalPrice, input.nowIso]
       );
 
+      if (input.idempotencyKey) {
+        await client.query(
+          `INSERT INTO booking_idempotency_keys (user_id, idempotency_key, event_id, tickets, booking_id)
+           VALUES ($1, $2, $3, $4, $5)`,
+          [input.userId, input.idempotencyKey, input.eventId, input.tickets, input.bookingId]
+        );
+      }
+
       return {
         booking: mapBookingRow(bookingQuery.rows[0]),
         updatedEvent: mapEventRow(updatedEventQuery.rows[0]),
@@ -97,6 +156,23 @@ export class PostgresBookingRepository implements IBookingRepository {
     nowIso: string
   ): Promise<EventEntity> {
     return this.dbManager.runInTransaction(async (client) => {
+      const existingQuery = await client.query<EventRow>(
+        `SELECT ${EVENT_SELECT_COLUMNS}
+         FROM events
+         WHERE id = $1
+         FOR UPDATE`,
+        [eventId]
+      );
+
+      const existing = existingQuery.rows[0];
+      if (!existing) {
+        throw new NotFoundError('Event not found');
+      }
+
+      if (existing.status === 'cancelled') {
+        throw new ConflictError('Cannot add seats to a cancelled event');
+      }
+
       const result = await client.query<EventRow>(
         `UPDATE events
          SET total_seats = total_seats + $1,
@@ -106,10 +182,6 @@ export class PostgresBookingRepository implements IBookingRepository {
          RETURNING ${EVENT_SELECT_COLUMNS}`,
         [seats, nowIso, eventId]
       );
-
-      if (result.rows.length === 0) {
-        throw new NotFoundError('Event not found');
-      }
 
       return mapEventRow(result.rows[0]);
     });
@@ -194,8 +266,19 @@ export class PostgresBookingRepository implements IBookingRepository {
         throw new NotFoundError('Associated event not found');
       }
 
+      if (eventRow.status === 'cancelled') {
+        throw new ConflictError('Event has already been cancelled');
+      }
+
       if (toIso(eventRow.date_time) <= nowIso) {
         throw new ValidationError('Cannot cancel a booking after the event has started');
+      }
+
+      const seatsAvailable = Number(eventRow.seats_available);
+      const totalSeats = Number(eventRow.total_seats);
+      const ticketsToRestore = Number(bookingRow.tickets);
+      if (seatsAvailable + ticketsToRestore > totalSeats) {
+        throw new ConflictError('Restoring seats would exceed event capacity');
       }
 
       const updatedBookingQuery = await client.query<BookingRow>(
@@ -213,10 +296,14 @@ export class PostgresBookingRepository implements IBookingRepository {
       const updatedEventQuery = await client.query<EventRow>(
         `UPDATE events
          SET seats_available = seats_available + $1, updated_at = $2
-         WHERE id = $3
+         WHERE id = $3 AND seats_available + $1 <= total_seats
          RETURNING ${EVENT_SELECT_COLUMNS}`,
-        [bookingRow.tickets, nowIso, bookingRow.event_id]
+        [ticketsToRestore, nowIso, bookingRow.event_id]
       );
+
+      if (updatedEventQuery.rows.length !== 1) {
+        throw new ConflictError('Restoring seats would exceed event capacity');
+      }
 
       return {
         booking: mapBookingRow(updatedBookingQuery.rows[0]),

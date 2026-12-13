@@ -3,9 +3,20 @@ import { ValidationError } from '../domain/errors';
 import type { BookingWithEvent, EventEntity } from '../domain/types';
 import type { BookingMutationResult, IBookingRepository } from '../repositories/interfaces';
 
-function assertPositiveWholeNumber(value: number, fieldName: string): void {
+export const MAX_TICKETS_PER_BOOKING = 50;
+export const MAX_SEATS_PER_ADD = 100_000;
+const IDEMPOTENCY_KEY_PATTERN = /^[a-zA-Z0-9._:-]{1,128}$/;
+
+function assertWholeNumberInRange(
+  value: number,
+  fieldName: string,
+  maxAllowed: number
+): void {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
     throw new ValidationError(`${fieldName} must be a whole number of at least 1`);
+  }
+  if (value > maxAllowed) {
+    throw new ValidationError(`${fieldName} cannot exceed ${maxAllowed}`);
   }
 }
 
@@ -15,9 +26,20 @@ export class BookingService {
   public async bookTickets(
     userId: string,
     eventId: string,
-    tickets: number
+    tickets: number,
+    idempotencyKey?: string
   ): Promise<BookingMutationResult> {
-    assertPositiveWholeNumber(tickets, 'tickets');
+    assertWholeNumberInRange(tickets, 'tickets', MAX_TICKETS_PER_BOOKING);
+
+    let normalizedKey: string | undefined;
+    if (idempotencyKey !== undefined) {
+      normalizedKey = idempotencyKey.trim();
+      if (!IDEMPOTENCY_KEY_PATTERN.test(normalizedKey)) {
+        throw new ValidationError(
+          'Idempotency-Key must be 1-128 alphanumeric, hyphen, underscore, dot, or colon characters'
+        );
+      }
+    }
 
     return this.bookingRepository.bookTicketsAtomic({
       bookingId: crypto.randomUUID(),
@@ -25,11 +47,12 @@ export class BookingService {
       eventId,
       tickets,
       nowIso: new Date().toISOString(),
+      idempotencyKey: normalizedKey,
     });
   }
 
   public async addSeats(eventId: string, seats: number): Promise<EventEntity> {
-    assertPositiveWholeNumber(seats, 'seats');
+    assertWholeNumberInRange(seats, 'seats', MAX_SEATS_PER_ADD);
     return this.bookingRepository.addSeatsAtomic(eventId, seats, new Date().toISOString());
   }
 

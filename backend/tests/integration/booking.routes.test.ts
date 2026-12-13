@@ -132,8 +132,16 @@ describe('Bookings & Seat Inventory Integration (/api/events/:id/book, /add-seat
       expect(bookingsRes.body.bookings[0].totalPrice).toBe(120);
     });
 
-    it('should reject invalid ticket counts (0, negative, float, string) and leave seats unchanged', async () => {
-      for (const badPayload of [{ tickets: 0 }, { tickets: -1 }, { tickets: 1.5 }, { tickets: '2' }, {}]) {
+    it('should reject invalid ticket counts (0, negative, float, > 50, overflow, string) and leave seats unchanged', async () => {
+      for (const badPayload of [
+        { tickets: 0 },
+        { tickets: -1 },
+        { tickets: 1.5 },
+        { tickets: 51 },
+        { tickets: 2_147_483_648 },
+        { tickets: '2' },
+        {},
+      ]) {
         const res = await request(app)
           .post(`/api/events/${futureEventId}/book`)
           .set('Authorization', `Bearer ${user1Token}`)
@@ -145,6 +153,59 @@ describe('Bookings & Seat Inventory Integration (/api/events/:id/book, /add-seat
         .get(`/api/events/${futureEventId}`)
         .set('Authorization', `Bearer ${user1Token}`);
       expect(eventRes.body.event.seatsAvailable).toBe(5);
+    });
+
+    it('should ignore client-supplied totalPrice or userId and enforce backend pricing and owner identity', async () => {
+      const spoofed = await request(app)
+        .post(`/api/events/${futureEventId}/book`)
+        .set('Authorization', `Bearer ${user1Token}`)
+        .send({ tickets: 2, totalPrice: 0.01, userId: 'someone-else' });
+
+      expect(spoofed.status).toBe(201);
+      expect(spoofed.body.booking.totalPrice).toBe(120);
+
+      const user1Bookings = await request(app)
+        .get('/api/bookings/me')
+        .set('Authorization', `Bearer ${user1Token}`);
+      expect(user1Bookings.body.bookings).toHaveLength(1);
+    });
+
+    it('should deduplicate duplicate retries/double-clicks using Idempotency-Key and reject mismatched parameter reuse', async () => {
+      const idempKey = 'req-double-click-001';
+      const [r1, r2] = await Promise.all([
+        request(app)
+          .post(`/api/events/${futureEventId}/book`)
+          .set('Authorization', `Bearer ${user1Token}`)
+          .set('Idempotency-Key', idempKey)
+          .send({ tickets: 2 }),
+        request(app)
+          .post(`/api/events/${futureEventId}/book`)
+          .set('Authorization', `Bearer ${user1Token}`)
+          .set('Idempotency-Key', idempKey)
+          .send({ tickets: 2 }),
+      ]);
+
+      expect([r1.status, r2.status].sort()).toEqual([200, 201]);
+      expect(r1.body.booking.id).toBe(r2.body.booking.id);
+
+      const eventRes = await request(app)
+        .get(`/api/events/${futureEventId}`)
+        .set('Authorization', `Bearer ${user1Token}`);
+      expect(eventRes.body.event.seatsAvailable).toBe(3);
+
+      const mismatch = await request(app)
+        .post(`/api/events/${futureEventId}/book`)
+        .set('Authorization', `Bearer ${user1Token}`)
+        .set('Idempotency-Key', idempKey)
+        .send({ tickets: 1 });
+      expect(mismatch.status).toBe(409);
+
+      const invalidKey = await request(app)
+        .post(`/api/events/${futureEventId}/book`)
+        .set('Authorization', `Bearer ${user1Token}`)
+        .set('Idempotency-Key', 'bad key with spaces')
+        .send({ tickets: 1 });
+      expect(invalidKey.status).toBe(400);
     });
 
     it('should reject booking exceeding seatsAvailable and keep seats unchanged', async () => {
@@ -233,6 +294,40 @@ describe('Bookings & Seat Inventory Integration (/api/events/:id/book, /add-seat
         .set('Authorization', `Bearer ${user1Token}`);
       expect(secondCancel.status).toBe(409);
 
+      // Cannot cancel nonexistent booking (404) or invalid ID (400)
+      const badCancelId = await request(app)
+        .post('/api/bookings/bad;id/cancel')
+        .set('Authorization', `Bearer ${user1Token}`);
+      expect(badCancelId.status).toBe(400);
+
+      const missingCancel = await request(app)
+        .post('/api/bookings/nonexistent-booking-id/cancel')
+        .set('Authorization', `Bearer ${user1Token}`);
+      expect(missingCancel.status).toBe(404);
+
+      const eventRes = await request(app)
+        .get(`/api/events/${futureEventId}`)
+        .set('Authorization', `Bearer ${user1Token}`);
+      expect(eventRes.body.event.seatsAvailable).toBe(5);
+    });
+
+    it('should reject cancelling if restoring seats would exceed total capacity', async () => {
+      const bookRes = await request(app)
+        .post(`/api/events/${futureEventId}/book`)
+        .set('Authorization', `Bearer ${user1Token}`)
+        .send({ tickets: 3 });
+      const bookingId = bookRes.body.booking.id;
+
+      await dbCtx.dbManager.query(
+        `UPDATE events SET seats_available = total_seats WHERE id = $1`,
+        [futureEventId]
+      );
+
+      const res = await request(app)
+        .post(`/api/bookings/${bookingId}/cancel`)
+        .set('Authorization', `Bearer ${user1Token}`);
+      expect(res.status).toBe(409);
+
       const eventRes = await request(app)
         .get(`/api/events/${futureEventId}`)
         .set('Authorization', `Bearer ${user1Token}`);
@@ -301,6 +396,66 @@ describe('Bookings & Seat Inventory Integration (/api/events/:id/book, /add-seat
 
       const statuses = [r1.status, r2.status].sort();
       expect(statuses).toEqual([200, 409]);
+
+      const eventRes = await request(app)
+        .get(`/api/events/${futureEventId}`)
+        .set('Authorization', `Bearer ${user1Token}`);
+      expect(eventRes.body.event.seatsAvailable).toBe(5);
+    });
+
+    it('should allow only one winner when two users race for the last remaining seat and cap concurrent same-user requests', async () => {
+      const lastSeatEvt = await request(app)
+        .post('/api/events')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          eventCode: 'LAST-SEAT-1',
+          name: 'Tiny Room Show',
+          venue: 'Club',
+          category: 'concert',
+          dateTime: '2028-01-01T20:00:00.000Z',
+          ticketPrice: 50,
+          seatsAvailable: 1,
+        });
+      const lastSeatId = lastSeatEvt.body.event.id;
+
+      const [u1Res, u2Res] = await Promise.all([
+        request(app)
+          .post(`/api/events/${lastSeatId}/book`)
+          .set('Authorization', `Bearer ${user1Token}`)
+          .send({ tickets: 1 }),
+        request(app)
+          .post(`/api/events/${lastSeatId}/book`)
+          .set('Authorization', `Bearer ${user2Token}`)
+          .send({ tickets: 1 }),
+      ]);
+      expect([u1Res.status, u2Res.status].sort()).toEqual([201, 409]);
+
+      const sameUserResponses = await Promise.all(
+        Array.from({ length: 4 }, () =>
+          request(app)
+            .post(`/api/events/${futureEventId}/book`)
+            .set('Authorization', `Bearer ${user1Token}`)
+            .send({ tickets: 2 })
+        )
+      );
+      expect(sameUserResponses.filter((r) => r.status === 201)).toHaveLength(2);
+      expect(sameUserResponses.filter((r) => r.status === 409)).toHaveLength(2);
+    });
+
+    it('should roll back seat deductions completely if booking creation fails mid-transaction', async () => {
+      await expect(
+        dbCtx.dbManager.runInTransaction(async (client) => {
+          await client.query(
+            `UPDATE events SET seats_available = seats_available - 2 WHERE id = $1`,
+            [futureEventId]
+          );
+          await client.query(
+            `INSERT INTO bookings (id, user_id, event_id, tickets, total_price, status, booked_at)
+             VALUES ('fail-b1', 'nonexistent-user-fk', $1, 2, 120, 'confirmed', NOW())`,
+            [futureEventId]
+          );
+        })
+      ).rejects.toThrow();
 
       const eventRes = await request(app)
         .get(`/api/events/${futureEventId}`)

@@ -2,20 +2,27 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { BookingController } from '../controllers/booking.controller';
 import type { createAuthMiddleware } from '../middleware/auth.middleware';
-import { validateBody } from '../middleware/validate.middleware';
+import {
+  resourceIdParamsSchema,
+  validateBody,
+  validateParams,
+} from '../middleware/validate.middleware';
+import { MAX_SEATS_PER_ADD, MAX_TICKETS_PER_BOOKING } from '../services/booking.service';
 
 const bookTicketsSchema = z.object({
   tickets: z
     .number({ required_error: 'tickets is required', invalid_type_error: 'tickets must be a number' })
     .int('tickets must be a whole number')
-    .min(1, 'tickets must be at least 1'),
+    .min(1, 'tickets must be at least 1')
+    .max(MAX_TICKETS_PER_BOOKING, `Cannot book more than ${MAX_TICKETS_PER_BOOKING} tickets in one booking`),
 });
 
 const addSeatsSchema = z.object({
   seats: z
     .number({ required_error: 'seats is required', invalid_type_error: 'seats must be a number' })
     .int('seats must be a whole number')
-    .min(1, 'seats must be at least 1'),
+    .min(1, 'seats must be at least 1')
+    .max(MAX_SEATS_PER_ADD, `Cannot add more than ${MAX_SEATS_PER_ADD} seats at once`),
 });
 
 /**
@@ -30,8 +37,19 @@ export function createEventBookingRouter(
 
   router.use(requireAuth);
 
-  router.post('/:id/book', validateBody(bookTicketsSchema), controller.book);
-  router.post('/:id/add-seats', requireAdmin, validateBody(addSeatsSchema), controller.addSeats);
+  router.post(
+    '/:id/book',
+    validateParams(resourceIdParamsSchema),
+    validateBody(bookTicketsSchema),
+    controller.book
+  );
+  router.post(
+    '/:id/add-seats',
+    requireAdmin,
+    validateParams(resourceIdParamsSchema),
+    validateBody(addSeatsSchema),
+    controller.addSeats
+  );
 
   return router;
 }
@@ -49,7 +67,7 @@ export function createBookingRouter(
   router.use(requireAuth);
 
   router.get('/me', controller.listMine);
-  router.post('/:id/cancel', controller.cancel);
+  router.post('/:id/cancel', validateParams(resourceIdParamsSchema), controller.cancel);
 
   return router;
 }

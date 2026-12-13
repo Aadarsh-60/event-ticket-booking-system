@@ -17,11 +17,14 @@ function createMockBookingRepo(seedEvents: EventEntity[]): {
   const events = seedEvents.map((e) => ({ ...e }));
   const bookings: BookingEntity[] = [];
 
-  const repo: IBookingRepository = {
+    const repo: IBookingRepository = {
     bookTicketsAtomic: vi.fn(async ({ bookingId, userId, eventId, tickets, nowIso }) => {
       const event = events.find((e) => e.id === eventId);
       if (!event) {
         throw new NotFoundError('Event not found');
+      }
+      if (event.status === 'cancelled') {
+        throw new ConflictError('Cancelled events cannot be booked');
       }
       if (event.dateTime <= nowIso) {
         throw new ValidationError('Past or already-started events cannot be booked');
@@ -53,6 +56,10 @@ function createMockBookingRepo(seedEvents: EventEntity[]): {
       if (!event) {
         throw new NotFoundError('Event not found');
       }
+      if (event.status === 'cancelled') {
+        throw new ConflictError('Cannot add seats to a cancelled event');
+      }
+      event.totalSeats += seats;
       event.seatsAvailable += seats;
       event.updatedAt = nowIso;
       return { ...event };
@@ -194,6 +201,14 @@ describe('BookingService (Unit Tests)', () => {
     expect(cancelled.updatedEvent.seatsAvailable).toBe(10);
 
     await expect(service.cancelBooking(booking.id, 'user-1')).rejects.toThrow(ConflictError);
+    expect(store.events[0].seatsAvailable).toBe(10);
+  });
+
+  it('should reject excessively large ticket quantities (> 50) and invalid Idempotency-Key', async () => {
+    await expect(service.bookTickets('user-1', 'evt-future', 51)).rejects.toThrow(ValidationError);
+    await expect(
+      service.bookTickets('user-1', 'evt-future', 2, 'bad key with spaces!!')
+    ).rejects.toThrow(ValidationError);
     expect(store.events[0].seatsAvailable).toBe(10);
   });
 });

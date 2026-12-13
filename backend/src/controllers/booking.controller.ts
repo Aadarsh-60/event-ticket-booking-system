@@ -12,9 +12,15 @@ export class BookingController {
       }
       const eventId = String(req.params.id);
       const { tickets } = req.body as { tickets: number };
-      const result = await this.bookingService.bookTickets(req.user.sub, eventId, tickets);
+      const idempotencyKey = req.header('idempotency-key');
+      const result = await this.bookingService.bookTickets(
+        req.user.sub,
+        eventId,
+        tickets,
+        idempotencyKey
+      );
 
-      res.status(201).json({
+      res.status(result.replayed ? 200 : 201).json({
         booking: result.booking,
         seatsAvailable: result.updatedEvent.seatsAvailable,
       });
