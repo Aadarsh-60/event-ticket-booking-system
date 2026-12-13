@@ -9,6 +9,11 @@ import {
   TooManyRequestsError,
 } from '../../src/domain/errors';
 import { loadConfig } from '../../src/config/env';
+import {
+  buildClearRefreshCookieHeader,
+  buildRefreshCookieHeader,
+  parseCookieHeader,
+} from '../../src/utils/cookies';
 
 describe('Domain Error Hierarchy', () => {
   it('should create specialized HTTP errors with accurate status codes and error codes', () => {
@@ -136,5 +141,35 @@ describe('Environment Configuration Loader (PostgreSQL)', () => {
         JWT_SECRET: 'super-secret-test-key-at-least-32-chars',
       })
     ).toThrow(/DATABASE_URL/i);
+  });
+});
+
+describe('Refresh Cookie Serialization & Parsing', () => {
+  it('should serialize HttpOnly SameSite=Lax cookies and parse encoded cookie headers safely', () => {
+    const devCookie = buildRefreshCookieHeader('tok+1/2=3', {
+      maxAgeSeconds: 604800,
+      secure: false,
+    });
+    expect(devCookie).toContain('ep_refresh_token=tok%2B1%2F2%3D3');
+    expect(devCookie).toContain('HttpOnly');
+    expect(devCookie).toContain('SameSite=Lax');
+    expect(devCookie).toContain('Path=/api/auth');
+    expect(devCookie).not.toContain('Secure');
+
+    const prodCookie = buildRefreshCookieHeader('abc123', {
+      maxAgeSeconds: 3600,
+      secure: true,
+    });
+    expect(prodCookie).toContain('Secure');
+
+    const cleared = buildClearRefreshCookieHeader(true);
+    expect(cleared).toContain('ep_refresh_token=;');
+    expect(cleared).toContain('Max-Age=0');
+    expect(cleared).toContain('Secure');
+
+    const parsed = parseCookieHeader('foo=bar; ep_refresh_token=tok%2B1%2F2%3D3; bad=%E0%A4%A');
+    expect(parsed.foo).toBe('bar');
+    expect(parsed.ep_refresh_token).toBe('tok+1/2=3');
+    expect(parsed.bad).toBe('%E0%A4%A');
   });
 });

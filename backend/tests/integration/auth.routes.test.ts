@@ -4,6 +4,7 @@ import type { Express } from 'express';
 import { createTestDatabase, type TestDbContext } from '../helpers/test-db';
 import { createApp } from '../../src/app';
 import { loadConfig } from '../../src/config/env';
+import { DatabaseManager } from '../../src/db/database';
 
 describe('Auth Routes Integration (/api/auth)', () => {
   let dbCtx: TestDbContext;
@@ -314,6 +315,208 @@ describe('Auth Routes Integration (/api/auth)', () => {
         password: 'NewStrongPassword123!',
       });
       expect(loginNew.status).toBe(200);
+    });
+  });
+
+  describe('Refresh Cookies, Token Rotation, Multi-Device Sessions, CSRF, & Restart Persistence', () => {
+    const extractCookiePair = (setCookieHeader: string[] | string | undefined, name: string): string => {
+      const headers = Array.isArray(setCookieHeader)
+        ? setCookieHeader
+        : setCookieHeader
+          ? [setCookieHeader]
+          : [];
+      const match = headers.find((h) => h.startsWith(`${name}=`));
+      expect(match).toBeDefined();
+      return match!.split(';')[0];
+    };
+
+    it('should issue HttpOnly SameSite=Lax refresh cookies without exposing refreshToken in JSON and enforce no-store headers', async () => {
+      const reg = await request(app).post('/api/auth/register').send({
+        name: 'Cookie Holder',
+        email: 'cookie@example.com',
+        password: 'StrongPassword123!',
+      });
+      expect(reg.status).toBe(201);
+      expect(reg.body.accessToken).toBe(reg.body.token);
+      expect(reg.body.refreshToken).toBeUndefined();
+      expect(reg.headers['cache-control']).toContain('no-store');
+
+      const setCookies = reg.headers['set-cookie'] as unknown as string[] | undefined;
+      expect(Array.isArray(setCookies)).toBe(true);
+      const refreshCookieHeader = setCookies!.find((c) => c.startsWith('ep_refresh_token='));
+      expect(refreshCookieHeader).toBeDefined();
+      expect(refreshCookieHeader).toContain('HttpOnly');
+      expect(refreshCookieHeader).toContain('SameSite=Lax');
+      expect(refreshCookieHeader).toContain('Path=/api/auth');
+    });
+
+    it('should rotate refresh tokens via POST /api/auth/refresh, coalesce concurrent refreshes, and revoke family on reuse', async () => {
+      const reg = await request(app).post('/api/auth/register').send({
+        name: 'Rotation User',
+        email: 'rotate@example.com',
+        password: 'StrongPassword123!',
+      });
+      const initialCookie = extractCookiePair(reg.headers['set-cookie'], 'ep_refresh_token');
+
+      // Concurrent refreshes with the same cookie should coalesce cleanly
+      const [c1, c2] = await Promise.all([
+        request(app)
+          .post('/api/auth/refresh')
+          .set('Origin', 'http://localhost:5173')
+          .set('Cookie', initialCookie),
+        request(app)
+          .post('/api/auth/refresh')
+          .set('Origin', 'http://localhost:5173')
+          .set('Cookie', initialCookie),
+      ]);
+      expect(c1.status).toBe(200);
+      expect(c2.status).toBe(200);
+      expect(c1.headers['cache-control']).toContain('no-store');
+      expect(c1.body.accessToken).toBeTruthy();
+
+      const rotatedCookie = extractCookiePair(c1.headers['set-cookie'], 'ep_refresh_token');
+      expect(rotatedCookie).not.toBe(initialCookie);
+
+      // Reusing initial cookie AFTER rotation triggers reuse detection and revokes entire session family
+      const reuseAttempt = await request(app)
+        .post('/api/auth/refresh')
+        .set('Origin', 'http://localhost:5173')
+        .set('Cookie', initialCookie);
+      expect(reuseAttempt.status).toBe(401);
+      expect(extractCookiePair(reuseAttempt.headers['set-cookie'], 'ep_refresh_token')).toBe(
+        'ep_refresh_token='
+      );
+
+      // Both the rotated cookie AND the issued access token from that family are now revoked
+      const blockedRotatedRefresh = await request(app)
+        .post('/api/auth/refresh')
+        .set('Origin', 'http://localhost:5173')
+        .set('Cookie', rotatedCookie);
+      expect(blockedRotatedRefresh.status).toBe(401);
+
+      const blockedAccessToken = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${c1.body.accessToken}`);
+      expect(blockedAccessToken.status).toBe(401);
+    });
+
+    it('should isolate multi-device sessions across /logout and revoke all devices on /logout-all', async () => {
+      await request(app).post('/api/auth/register').send({
+        name: 'Multi Device User',
+        email: 'devices@example.com',
+        password: 'StrongPassword123!',
+      });
+
+      const device1 = await request(app).post('/api/auth/login').send({
+        email: 'devices@example.com',
+        password: 'StrongPassword123!',
+      });
+      const device2 = await request(app).post('/api/auth/login').send({
+        email: 'devices@example.com',
+        password: 'StrongPassword123!',
+      });
+      const cookie1 = extractCookiePair(device1.headers['set-cookie'], 'ep_refresh_token');
+      const cookie2 = extractCookiePair(device2.headers['set-cookie'], 'ep_refresh_token');
+
+      // Device 1 logs out using refresh cookie even if access token wasn't supplied or expired
+      const logout1 = await request(app)
+        .post('/api/auth/logout')
+        .set('Origin', 'http://localhost:5173')
+        .set('Cookie', cookie1);
+      expect(logout1.status).toBe(200);
+      expect(extractCookiePair(logout1.headers['set-cookie'], 'ep_refresh_token')).toBe(
+        'ep_refresh_token='
+      );
+
+      // Device 1 is revoked immediately
+      const d1Me = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${device1.body.token}`);
+      expect(d1Me.status).toBe(401);
+      const d1Refresh = await request(app)
+        .post('/api/auth/refresh')
+        .set('Cookie', cookie1);
+      expect(d1Refresh.status).toBe(401);
+
+      // Device 2 remains completely valid!
+      const d2Me = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${device2.body.token}`);
+      expect(d2Me.status).toBe(200);
+
+      // Device 3 signs in, then Device 2 calls /api/auth/logout-all
+      const device3 = await request(app).post('/api/auth/login').send({
+        email: 'devices@example.com',
+        password: 'StrongPassword123!',
+      });
+      const cookie3 = extractCookiePair(device3.headers['set-cookie'], 'ep_refresh_token');
+
+      const logoutAllRes = await request(app)
+        .post('/api/auth/logout-all')
+        .set('Origin', 'http://localhost:5173')
+        .set('Authorization', `Bearer ${device2.body.token}`)
+        .set('Cookie', cookie2);
+      expect(logoutAllRes.status).toBe(200);
+      expect(extractCookiePair(logoutAllRes.headers['set-cookie'], 'ep_refresh_token')).toBe(
+        'ep_refresh_token='
+      );
+
+      // Both Device 2 and Device 3 access & refresh tokens are now rejected
+      expect(
+        (await request(app).get('/api/auth/me').set('Authorization', `Bearer ${device2.body.token}`))
+          .status
+      ).toBe(401);
+      expect(
+        (await request(app).get('/api/auth/me').set('Authorization', `Bearer ${device3.body.token}`))
+          .status
+      ).toBe(401);
+      expect((await request(app).post('/api/auth/refresh').set('Cookie', cookie3)).status).toBe(401);
+    });
+
+    it('should block cross-site CSRF requests on cookie auth endpoints and persist sessions across backend restarts', async () => {
+      const reg = await request(app).post('/api/auth/register').send({
+        name: 'Restart User',
+        email: 'restart@example.com',
+        password: 'StrongPassword123!',
+      });
+      const cookie = extractCookiePair(reg.headers['set-cookie'], 'ep_refresh_token');
+
+      // Cross-origin CSRF attempts rejected with 403 without consuming session
+      const csrfOrigin = await request(app)
+        .post('/api/auth/refresh')
+        .set('Origin', 'https://evil-attacker.example')
+        .set('Cookie', cookie);
+      expect(csrfOrigin.status).toBe(403);
+
+      const csrfReferer = await request(app)
+        .post('/api/auth/logout')
+        .set('Referer', 'https://evil-attacker.example/phish.html')
+        .set('Cookie', cookie);
+      expect(csrfReferer.status).toBe(403);
+
+      // Simulated backend process restart (new pool + new Express app against same DB schema)
+      await dbCtx.dbManager.close();
+      const restartedDb = new DatabaseManager(dbCtx.databaseUrl, { schema: dbCtx.schema });
+      try {
+        const restartedConfig = loadConfig({
+          NODE_ENV: 'test',
+          PORT: '4000',
+          DATABASE_URL: dbCtx.databaseUrl,
+          JWT_SECRET: 'integration-test-jwt-secret-at-least-32-chars',
+          CORS_ORIGIN: 'http://localhost:5173',
+        });
+        const restartedApp = createApp({ dbManager: restartedDb, config: restartedConfig });
+
+        const afterRestartRefresh = await request(restartedApp)
+          .post('/api/auth/refresh')
+          .set('Origin', 'http://localhost:5173')
+          .set('Cookie', cookie);
+        expect(afterRestartRefresh.status).toBe(200);
+        expect(afterRestartRefresh.body.user.email).toBe('restart@example.com');
+        expect(afterRestartRefresh.body.expiresIn).toBe('15m');
+      } finally {
+        await restartedDb.close();
+      }
     });
   });
 });
