@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   CalendarDays,
@@ -26,6 +26,7 @@ function getInitials(name: string): string {
 export function Navbar() {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -62,7 +63,10 @@ export function Navbar() {
   }, []);
 
   useEffect(() => {
-    if (!user || user.role === 'admin') return;
+    if (!user || user.role === 'admin') {
+      setUpcomingAlerts([]);
+      return;
+    }
     let active = true;
     fetchMyBookings()
       .then((items) => {
@@ -80,6 +84,15 @@ export function Navbar() {
       active = false;
     };
   }, [user, location.pathname]);
+
+  async function handleLogout() {
+    setProfileMenuOpen(false);
+    setNotificationsOpen(false);
+    setMobileMenuOpen(false);
+    const pending = logout();
+    navigate('/', { replace: true });
+    await pending;
+  }
 
   // Admin SaaS Workspace renders its own collapsible sidebar and admin top bar
   if (user?.role === 'admin' && location.pathname.startsWith('/admin')) {
@@ -179,7 +192,10 @@ export function Navbar() {
           </Link>
 
           <nav className="hidden items-center gap-1.5 md:flex" aria-label="Main navigation">
-            <Link to={user.role === 'admin' ? '/events' : '/'} className={navLinkClass(user.role === 'admin' ? '/events' : '/')}>
+            <Link
+              to={user.role === 'admin' ? '/events' : '/dashboard'}
+              className={navLinkClass(user.role === 'admin' ? '/events' : '/dashboard')}
+            >
               <CalendarDays className="h-4 w-4" />
               Explore Events
             </Link>
@@ -304,7 +320,7 @@ export function Navbar() {
                 <div className="border-t border-slate-100 pt-1.5">
                   <button
                     type="button"
-                    onClick={logout}
+                    onClick={() => void handleLogout()}
                     className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50"
                   >
                     <LogOut className="h-4 w-4" />
@@ -322,7 +338,10 @@ export function Navbar() {
         aria-label="Mobile navigation"
         className="flex items-center gap-2 overflow-x-auto border-t border-slate-100 px-4 py-2 md:hidden"
       >
-        <Link to={user.role === 'admin' ? '/events' : '/'} className={navLinkClass(user.role === 'admin' ? '/events' : '/')}>
+        <Link
+          to={user.role === 'admin' ? '/events' : '/dashboard'}
+          className={navLinkClass(user.role === 'admin' ? '/events' : '/dashboard')}
+        >
           Explore Events
         </Link>
         <Link to="/bookings" className={navLinkClass('/bookings')}>

@@ -3,11 +3,12 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Mail, Ticket, User } from 'lucide-react';
 import { AuthPasswordField, AuthSplitLayout } from '../components/AuthSplitLayout';
 import { useAuth } from '../context/AuthContext';
+import { getSafeRedirectPath } from '../utils/navigation';
 
 export function RegisterPage() {
   const { register, isLoading } = useAuth();
   const navigate = useNavigate();
-  const { search } = useLocation();
+  const { search, state } = useLocation();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -34,8 +35,14 @@ export function RegisterPage() {
     }
 
     try {
-      await register(trimmedName, email.trim(), password);
-      navigate(`/${search}`, { replace: true });
+      const createdUser = await register(trimmedName, email.trim(), password);
+      const stateFrom = (state as { from?: { pathname?: string; search?: string } } | null)?.from;
+      const destination = getSafeRedirectPath(
+        search,
+        createdUser ? createdUser.role : undefined,
+        stateFrom
+      );
+      navigate(destination, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to register');
     }

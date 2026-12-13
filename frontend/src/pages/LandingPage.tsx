@@ -8,6 +8,8 @@ import {
   CircleHelp,
   Cpu,
   Headphones,
+  LayoutDashboard,
+  LogOut,
   Mail,
   Music2,
   RotateCcw,
@@ -21,6 +23,7 @@ import {
 } from 'lucide-react';
 import { fetchPublicEvents } from '../api/client';
 import { EventCard } from '../components/EventCard';
+import { useAuth } from '../context/AuthContext';
 import type { EventItem } from '../types';
 import {
   getCategoryDisplayLabel,
@@ -111,6 +114,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function LandingPage({ eventsOnly = false }: { eventsOnly?: boolean }) {
   const navigate = useNavigate();
+  const { user, token, logout } = useAuth();
 
   const [events, setEvents] = useState<EventItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -173,6 +177,10 @@ export function LandingPage({ eventsOnly = false }: { eventsOnly?: boolean }) {
   }
 
   function handleBookRedirect(event: EventItem) {
+    if (token && user) {
+      navigate(`/dashboard?event=${encodeURIComponent(event.id)}`);
+      return;
+    }
     navigate(`/login?event=${encodeURIComponent(event.id)}`);
   }
 
@@ -266,7 +274,50 @@ export function LandingPage({ eventsOnly = false }: { eventsOnly?: boolean }) {
               </div>
 
               <div className="flex justify-center lg:col-span-5 lg:justify-end" id="signin">
-                <LoginPage embedded />
+                {token && user ? (
+                  <div className="w-full max-w-[440px] rounded-2xl border border-slate-200 bg-white p-7 text-slate-900 shadow-lg sm:p-8">
+                    <div className="mb-4 flex items-center gap-2.5">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white">
+                        <Ticket className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <span className="text-lg font-bold tracking-tight text-slate-900">
+                        EventPass
+                      </span>
+                    </div>
+                    <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+                      Welcome back, {user.name}
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-500">
+                      Signed in as {user.role === 'admin' ? 'Administrator' : 'Attendee'} ({user.email})
+                    </p>
+                    <div className="mt-6 space-y-3">
+                      <Link
+                        to={user.role === 'admin' ? '/admin' : '/dashboard'}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700"
+                      >
+                        <LayoutDashboard className="h-4 w-4" aria-hidden="true" />
+                        {user.role === 'admin' ? 'Open Admin Dashboard' : 'Open Attendee Dashboard'}
+                      </Link>
+                      <Link
+                        to="/bookings"
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100"
+                      >
+                        <Ticket className="h-4 w-4" aria-hidden="true" />
+                        My Bookings
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => void logout()}
+                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700 transition-colors hover:bg-rose-100"
+                      >
+                        <LogOut className="h-4 w-4" aria-hidden="true" />
+                        Sign Out
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <LoginPage embedded />
+                )}
               </div>
             </div>
           </section>

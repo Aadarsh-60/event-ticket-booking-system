@@ -15,6 +15,7 @@ import {
   type AuthHighlight,
 } from '../components/AuthSplitLayout';
 import { useAuth } from '../context/AuthContext';
+import { getSafeRedirectPath } from '../utils/navigation';
 
 const LOGIN_HIGHLIGHTS: AuthHighlight[] = [
   { label: 'Live Events', icon: CalendarDays },
@@ -25,7 +26,7 @@ const LOGIN_HIGHLIGHTS: AuthHighlight[] = [
 export function LoginPage({ embedded = false }: { embedded?: boolean }) {
   const { login, isLoading } = useAuth();
   const navigate = useNavigate();
-  const { search } = useLocation();
+  const { search, state } = useLocation();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -38,8 +39,14 @@ export function LoginPage({ embedded = false }: { embedded?: boolean }) {
     e.preventDefault();
     setError(null);
     try {
-      await login(email.trim(), password);
-      navigate(`/${search}`, { replace: true });
+      const signedInUser = await login(email.trim(), password);
+      const stateFrom = (state as { from?: { pathname?: string; search?: string } } | null)?.from;
+      const destination = getSafeRedirectPath(
+        search,
+        signedInUser ? signedInUser.role : undefined,
+        stateFrom
+      );
+      navigate(destination, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in');
     }

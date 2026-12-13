@@ -19,11 +19,15 @@ import {
 } from '../api/client';
 import type { UserProfile } from '../types';
 
+export type LogoutReason = 'none' | 'manual' | 'expired';
+
 export interface AuthContextValue {
   user: UserProfile | null;
   token: string | null;
   isLoading: boolean;
   isInitializing?: boolean;
+  logoutReason?: LogoutReason;
+  clearLogoutReason?: () => void;
   login: (email: string, password: string) => Promise<UserProfile | void>;
   register: (name: string, email: string, password: string) => Promise<UserProfile | void>;
   logout: () => Promise<void> | void;
@@ -38,6 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
+  const [logoutReason, setLogoutReason] = useState<LogoutReason>('none');
   const sessionEpochRef = useRef(0);
 
   useEffect(() => {
@@ -57,10 +62,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionEpochRef.current += 1;
       setAccessToken(null);
       if (mounted) {
+        setLogoutReason('expired');
         setToken(null);
         setUser(null);
       }
     });
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted || !mounted) {
+        return;
+      }
+      const checkEpoch = sessionEpochRef.current;
+      void refreshSessionApi()
+        .then((res) => {
+          if (mounted && sessionEpochRef.current === checkEpoch) {
+            setAccessToken(res.token);
+            setToken(res.token);
+            setUser(res.user);
+            setLogoutReason('none');
+          }
+        })
+        .catch(() => {
+          if (mounted && sessionEpochRef.current === checkEpoch) {
+            setAccessToken(null);
+            setToken(null);
+            setUser(null);
+          }
+        });
+    };
+    window.addEventListener('pageshow', handlePageShow);
 
     const restoreSession = async () => {
       try {
@@ -69,6 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setAccessToken(res.token);
           setToken(res.token);
           setUser(res.user);
+          setLogoutReason('none');
         }
       } catch {
         if (mounted && sessionEpochRef.current === mountEpoch) {
@@ -87,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       mounted = false;
+      window.removeEventListener('pageshow', handlePageShow);
       registerSessionRefreshedHandler(null);
       registerSessionExpiredHandler(null);
     };
@@ -97,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     sessionEpochRef.current += 1;
     try {
       const res = await loginApi(email, password);
+      setLogoutReason('none');
       setAccessToken(res.token);
       setToken(res.token);
       setUser(res.user);
@@ -112,6 +145,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     sessionEpochRef.current += 1;
     try {
       const res = await registerApi(name, email, password);
+      setLogoutReason('none');
       setAccessToken(res.token);
       setToken(res.token);
       setUser(res.user);
@@ -124,21 +158,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const performLogout = useCallback(async (allDevices: boolean) => {
     sessionEpochRef.current += 1;
-    try {
-      await logoutApi(allDevices);
-    } catch {
+    const logoutRequest = logoutApi(allDevices).catch(() => {
       // Clear local auth state even if network or session cookie revocation fails.
-    } finally {
-      setAccessToken(null);
-      purgeLegacyAuthStorage();
-      setToken(null);
-      setUser(null);
-      setIsInitializing(false);
-    }
+    });
+    setLogoutReason('manual');
+    setAccessToken(null);
+    purgeLegacyAuthStorage();
+    setToken(null);
+    setUser(null);
+    setIsInitializing(false);
+    await logoutRequest;
   }, []);
 
   const logout = useCallback(() => performLogout(false), [performLogout]);
   const logoutAll = useCallback(() => performLogout(true), [performLogout]);
+  const clearLogoutReason = useCallback(() => setLogoutReason('none'), []);
 
   const updateUser = useCallback((nextUser: UserProfile) => {
     setUser(nextUser);
@@ -151,6 +185,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         token,
         isLoading,
         isInitializing,
+        logoutReason,
+        clearLogoutReason,
         login,
         register,
         logout,

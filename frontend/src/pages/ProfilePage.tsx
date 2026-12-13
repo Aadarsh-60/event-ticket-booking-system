@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { CheckCircle2, KeyRound, Mail, Shield, Ticket, User } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { CheckCircle2, KeyRound, LogOut, Mail, Shield, Ticket, User } from 'lucide-react';
 import { fetchMyBookings, updateProfileApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type { BookingItem } from '../types';
 
 export function ProfilePage() {
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, logoutAll } = useAuth();
+  const navigate = useNavigate();
 
   const [bookings, setBookings] = useState<BookingItem[]>([]);
   const [name, setName] = useState(user?.name ?? '');
@@ -14,6 +16,7 @@ export function ProfilePage() {
 
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
+  const [revokingSessions, setRevokingSessions] = useState(false);
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [profileErr, setProfileErr] = useState<string | null>(null);
   const [passwordMsg, setPasswordMsg] = useState<string | null>(null);
@@ -86,6 +89,13 @@ export function ProfilePage() {
     } finally {
       setSavingPassword(false);
     }
+  }
+
+  async function handleLogoutAllDevices() {
+    setRevokingSessions(true);
+    const pending = logoutAll?.();
+    navigate('/', { replace: true });
+    await pending;
   }
 
   if (!user) return null;
@@ -266,6 +276,22 @@ export function ProfilePage() {
               {savingPassword ? 'Updating...' : 'Update Password'}
             </button>
           </form>
+
+          <div className="mt-6 border-t border-slate-200 pt-5">
+            <h3 className="text-sm font-semibold text-slate-900">Active Sessions</h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Sign out from all browsers and devices connected to your account.
+            </p>
+            <button
+              type="button"
+              disabled={revokingSessions}
+              onClick={() => void handleLogoutAllDevices()}
+              className="mt-3 inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              {revokingSessions ? 'Signing Out...' : 'Sign Out All Devices'}
+            </button>
+          </div>
         </section>
       </div>
 

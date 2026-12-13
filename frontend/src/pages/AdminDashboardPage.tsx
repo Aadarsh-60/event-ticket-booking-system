@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   Bell,
@@ -51,6 +51,16 @@ const PAGE_SIZE = 8;
 
 export function AdminDashboardPage() {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  async function handleSignOut() {
+    setProfileOpen(false);
+    setNotifOpen(false);
+    setMobileOpen(false);
+    const pending = logout();
+    navigate('/', { replace: true });
+    await pending;
+  }
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [collapsed, setCollapsed] = useState(false);
@@ -233,7 +243,7 @@ export function AdminDashboardPage() {
       <div className="border-t border-white/10 p-3">
         <button
           type="button"
-          onClick={logout}
+          onClick={() => void handleSignOut()}
           title={collapsed ? 'Sign Out' : undefined}
           className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-rose-300 transition-colors hover:bg-rose-500/15 hover:text-rose-200"
         >
@@ -391,7 +401,7 @@ export function AdminDashboardPage() {
                   </Link>
                   <button
                     type="button"
-                    onClick={logout}
+                    onClick={() => void handleSignOut()}
                     className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50"
                   >
                     <LogOut className="h-4 w-4" />

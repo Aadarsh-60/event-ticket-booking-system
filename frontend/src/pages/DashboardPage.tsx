@@ -41,7 +41,7 @@ const ATTENDEE_FAQS = [
 ];
 
 export function DashboardPage() {
-  const { search } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
 
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -80,8 +80,8 @@ export function DashboardPage() {
     );
     if (event) setSelectedEvent(event);
     else setToast('This event is no longer available for booking.');
-    navigate('/', { replace: true });
-  }, [search, loading, error, events, navigate]);
+    navigate(pathname, { replace: true });
+  }, [search, pathname, loading, error, events, navigate]);
 
   async function handleSearch(params: EventSearchParams) {
     setLoading(true);
