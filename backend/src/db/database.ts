@@ -9,6 +9,39 @@ export interface DatabaseManagerOptions {
 const SAFE_SCHEMA_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 /**
+ * Resolves TLS configuration for cloud PostgreSQL URLs while preserving plain TCP for
+ * local Docker containers and dotless internal service hostnames (e.g. Render private Postgres).
+ */
+export function resolvePoolSslConfig(
+  connectionString: string
+): { rejectUnauthorized: boolean } | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(connectionString);
+  } catch {
+    return undefined;
+  }
+
+  const sslMode = parsed.searchParams.get('sslmode')?.toLowerCase();
+  if (sslMode === 'disable') {
+    return undefined;
+  }
+  if (sslMode === 'require' || sslMode === 'no-verify') {
+    return { rejectUnauthorized: false };
+  }
+  if (sslMode === 'verify-ca' || sslMode === 'verify-full') {
+    return { rejectUnauthorized: true };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  if (!isLocal && host.includes('.')) {
+    return { rejectUnauthorized: false };
+  }
+  return undefined;
+}
+
+/**
  * Manages a PostgreSQL connection pool and ACID transactional execution.
  */
 export class DatabaseManager {
@@ -26,12 +59,15 @@ export class DatabaseManager {
       throw new Error(`Invalid PostgreSQL schema name: "${options.schema}"`);
     }
 
+    const ssl = resolvePoolSslConfig(trimmed);
+
     this.pool = new Pool({
       connectionString: trimmed,
       max: options.maxConnections ?? 10,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
       statement_timeout: options.statementTimeoutMs ?? 15_000,
+      ...(ssl ? { ssl } : {}),
       ...(options.schema ? { options: `-c search_path=${options.schema},public` } : {}),
     });
 

@@ -169,7 +169,7 @@ npm run typecheck
 npm run build
 ```
 
-See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete breakdown (**125 / 125 tests passing across 24 test files**, **91.80%** backend line coverage).
+See [docs/TEST_REPORT.md](docs/TEST_REPORT.md) for the complete breakdown (**127 / 127 tests passing across 24 test files**, **91.76%** backend line coverage).
 
 ---
 

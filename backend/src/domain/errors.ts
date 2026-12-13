@@ -54,3 +54,26 @@ export class TooManyRequestsError extends AppError {
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }
+
+/**
+ * Formats Error and AggregateError (e.g. pg dual-stack connection failures) into a readable string.
+ */
+export function formatErrorMessage(err: unknown): string {
+  if (err && typeof err === 'object' && 'errors' in err && Array.isArray((err as { errors: unknown[] }).errors)) {
+    const agg = err as { code?: string; message?: string; errors: unknown[] };
+    const subMessages = agg.errors.map((sub) => formatErrorMessage(sub)).filter(Boolean);
+    const header = [agg.code, agg.message].filter(Boolean).join(': ');
+    const combined = [header, ...subMessages].filter(Boolean).join(' | ');
+    if (combined) {
+      return combined;
+    }
+  }
+  if (err instanceof Error) {
+    const code = (err as Error & { code?: string }).code;
+    if (err.message) {
+      return code && !err.message.includes(code) ? `${code}: ${err.message}` : err.message;
+    }
+    return code || err.name;
+  }
+  return String(err);
+}

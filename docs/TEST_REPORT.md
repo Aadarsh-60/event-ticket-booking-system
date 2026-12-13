@@ -6,12 +6,12 @@ Generated after completing the full-stack authentication lifecycle, refresh toke
 
 | Suite | Command | Test Files | Tests Passed | Status |
 | :--- | :--- | :---: | :---: | :---: |
-| **Backend (Unit + Integration + Concurrency)** | `cd backend && npm run test:coverage` | 12 | 90 / 90 | PASSED |
+| **Backend (Unit + Integration + Concurrency)** | `cd backend && npm run test:coverage` | 12 | 92 / 92 | PASSED |
 | **Backend Typecheck & Build** | `cd backend && npm run typecheck && npm run build` | — | — | PASSED |
 | **Frontend (Unit, Interceptor, Routing, UI & RTL)** | `cd frontend && npx vitest run --maxWorkers=2` | 12 | 35 / 35 | PASSED |
 | **Frontend Typecheck & Production Build** | `cd frontend && npm run typecheck && npm run build` | — | — | PASSED |
 
-**Total Automated Tests Passed: 125 / 125 (100%)**
+**Total Automated Tests Passed: 127 / 127 (100%)**
 
 ---
 
@@ -20,7 +20,7 @@ Generated after completing the full-stack authentication lifecycle, refresh toke
 Integration tests execute in parallel against real **PostgreSQL 17** using isolated per-suite schemas (`test_<uuid>`) provisioned and dropped automatically by `tests/helpers/test-db.ts`.
 
 - **Unit Tests**
-  - `tests/unit/errors-and-config.test.ts` — **7 passed**: Domain HTTP error hierarchy (`400`, `401`, `403`, `404`, `409`, `429`), PostgreSQL `DATABASE_URL` validation, `15m` default access token TTL, bounded `REFRESH_TOKEN_EXPIRES_DAYS` (`1–90`), `COOKIE_SECURE` and `COOKIE_SAME_SITE` validation (`SameSite=None` enforcing `Secure`), and refresh cookie serialization & safe header parsing.
+  - `tests/unit/errors-and-config.test.ts` — **9 passed**: Domain HTTP error hierarchy (`400`, `401`, `403`, `404`, `409`, `429`), `AggregateError` startup formatting, PostgreSQL `DATABASE_URL` validation, cloud Postgres SSL selection (`resolvePoolSslConfig`), `15m` default access token TTL, bounded `REFRESH_TOKEN_EXPIRES_DAYS` (`1–90`), `COOKIE_SECURE` and `COOKIE_SAME_SITE` validation, and refresh cookie serialization & parsing.
   - `tests/unit/auth.middleware.test.ts` — **5 passed**: Async `requireAuth` Bearer token parsing, live DB-backed session verification forwarding, revocation rejection (`401`), and `requireAdmin` role enforcement (`401` / `403`).
   - `tests/unit/auth.service.test.ts` — **7 passed**: Password hashing, case-insensitive duplicate email conflict, login verification, JWT verification/tamper rejection, atomic refresh token issuance & rotation, concurrent in-flight refresh coalescing, reuse detection revoking entire session families, per-device isolation, expired refresh rejection, and `logoutAll` revocation.
   - `tests/unit/event.service.test.ts` — **6 passed**: Normalization of `eventCode`/category/UTC timestamps, unique code enforcement on create and update, past-date & zero-capacity rejection, capacity reduction below reserved seats (`409`), deleting booked events blocked (`409`), cancelling events, and invalid price/date search range validation.
@@ -39,11 +39,11 @@ Integration tests execute in parallel against real **PostgreSQL 17** using isola
 
 | Area | % Statements | % Branch | % Functions | % Lines |
 | :--- | :---: | :---: | :---: | :---: |
-| **All Files** | **91.80%** | **79.69%** | **99.41%** | **91.80%** |
+| **All Files** | **91.76%** | **79.73%** | **99.42%** | **91.76%** |
 | `src/app.ts` | 98.60% | 87.50% | 100.00% | 98.60% |
 | `src/config/env.ts` | 92.03% | 79.24% | 100.00% | 92.03% |
-| `src/db/` | 93.06% | 85.41% | 100.00% | 93.06% |
-| `src/domain/errors.ts` | 100.00% | 100.00% | 100.00% | 100.00% |
+| `src/db/` | 93.04% | 86.15% | 100.00% | 93.04% |
+| `src/domain/errors.ts` | 95.31% | 83.33% | 100.00% | 95.31% |
 | `src/routes/` | 100.00% | 81.81% | 100.00% | 100.00% |
 | `src/services/` | 92.47% | 84.57% | 100.00% | 92.47% |
 | `src/repositories/` | 91.41% | 75.50% | 97.77% | 91.41% |

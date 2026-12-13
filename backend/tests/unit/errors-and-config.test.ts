@@ -7,8 +7,10 @@ import {
   NotFoundError,
   ConflictError,
   TooManyRequestsError,
+  formatErrorMessage,
 } from '../../src/domain/errors';
 import { loadConfig } from '../../src/config/env';
+import { resolvePoolSslConfig } from '../../src/db/database';
 import {
   buildClearRefreshCookieHeader,
   buildRefreshCookieHeader,
@@ -200,5 +202,49 @@ describe('Refresh Cookie Serialization & Parsing', () => {
     expect(parsed.foo).toBe('bar');
     expect(parsed.ep_refresh_token).toBe('tok+1/2=3');
     expect(parsed.bad).toBe('%E0%A4%A');
+  });
+});
+
+describe('Cloud PostgreSQL SSL & Startup Error Formatting', () => {
+  it('enables TLS for external cloud PostgreSQL FQDNs while keeping local and Render internal TCP unencrypted', () => {
+    expect(
+      resolvePoolSslConfig('postgresql://postgres:postgres@localhost:5433/event_booking')
+    ).toBeUndefined();
+    expect(
+      resolvePoolSslConfig('postgresql://user:pass@dpg-abc123-a/event_booking')
+    ).toBeUndefined();
+    expect(
+      resolvePoolSslConfig(
+        'postgresql://user:pass@dpg-abc123-a.oregon-postgres.render.com/event_booking'
+      )
+    ).toEqual({ rejectUnauthorized: false });
+    expect(
+      resolvePoolSslConfig(
+        'postgresql://user:pass@ep-cool-123.us-east-2.aws.neon.tech/neondb?sslmode=require'
+      )
+    ).toEqual({ rejectUnauthorized: false });
+    expect(
+      resolvePoolSslConfig(
+        'postgresql://user:pass@db.example.com/db?sslmode=verify-full'
+      )
+    ).toEqual({ rejectUnauthorized: true });
+    expect(
+      resolvePoolSslConfig('postgresql://user:pass@db.example.com/db?sslmode=disable')
+    ).toBeUndefined();
+  });
+
+  it('extracts detailed nested sub-errors from AggregateError when message is empty', () => {
+    const inner1 = Object.assign(new Error('connect ECONNREFUSED ::1:5433'), {
+      code: 'ECONNREFUSED',
+    });
+    const inner2 = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5433'), {
+      code: 'ECONNREFUSED',
+    });
+    const agg = Object.assign(new AggregateError([inner1, inner2], ''), { code: 'ECONNREFUSED' });
+
+    const formatted = formatErrorMessage(agg);
+    expect(formatted).toContain('ECONNREFUSED');
+    expect(formatted).toContain('127.0.0.1:5433');
+    expect(formatErrorMessage(new Error('Invalid DATABASE_URL'))).toBe('Invalid DATABASE_URL');
   });
 });

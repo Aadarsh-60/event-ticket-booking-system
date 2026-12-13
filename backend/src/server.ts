@@ -4,6 +4,7 @@ import { loadConfig } from './config/env';
 import { DatabaseManager } from './db/database';
 import { runMigrations } from './db/migrations';
 import { seedDatabase } from './db/seed';
+import { formatErrorMessage } from './domain/errors';
 
 async function bootstrap(): Promise<void> {
   const config = loadConfig();
@@ -62,6 +63,6 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err) => {
-  console.error('Fatal startup error:', err instanceof Error ? err.message : err);
+  console.error('Fatal startup error:', formatErrorMessage(err));
   process.exit(1);
 });
