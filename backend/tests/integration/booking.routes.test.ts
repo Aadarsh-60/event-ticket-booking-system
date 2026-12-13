@@ -353,6 +353,34 @@ describe('Bookings & Seat Inventory Integration (/api/events/:id/book, /add-seat
         .set('Authorization', `Bearer ${user1Token}`);
       expect(res.status).toBe(400);
     });
+
+    it('should paginate GET /api/bookings/me and reject invalid pagination parameters', async () => {
+      await request(app)
+        .post(`/api/events/${futureEventId}/book`)
+        .set('Authorization', `Bearer ${user1Token}`)
+        .send({ tickets: 1 });
+      await request(app)
+        .post(`/api/events/${futureEventId}/book`)
+        .set('Authorization', `Bearer ${user1Token}`)
+        .send({ tickets: 1 });
+
+      const page1 = await request(app)
+        .get('/api/bookings/me?page=1&limit=1')
+        .set('Authorization', `Bearer ${user1Token}`);
+      expect(page1.status).toBe(200);
+      expect(page1.body.bookings).toHaveLength(1);
+      expect(page1.body.pagination).toEqual({
+        total: 2,
+        page: 1,
+        limit: 1,
+        totalPages: 2,
+      });
+
+      const badPage = await request(app)
+        .get('/api/bookings/me?page=0')
+        .set('Authorization', `Bearer ${user1Token}`);
+      expect(badPage.status).toBe(400);
+    });
   });
 
   describe('Concurrency Safety', () => {

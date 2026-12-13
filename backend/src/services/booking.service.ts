@@ -60,6 +60,31 @@ export class BookingService {
     return this.bookingRepository.findByUserId(userId);
   }
 
+  public async getUserBookingsPaginated(
+    userId: string,
+    options: { page?: number; limit?: number } = {}
+  ): Promise<{
+    bookings: BookingWithEvent[];
+    pagination: { total: number; page: number; limit: number; totalPages: number };
+  }> {
+    const result = this.bookingRepository.findByUserIdPaginated
+      ? await this.bookingRepository.findByUserIdPaginated(userId, options)
+      : (() => {
+          throw new Error('Pagination not implemented by repository');
+        })();
+    const page = options.page ?? 1;
+    const limit = options.limit ?? Math.max(result.total, 1);
+    return {
+      bookings: result.bookings,
+      pagination: {
+        total: result.total,
+        page,
+        limit,
+        totalPages: result.total === 0 ? 0 : Math.ceil(result.total / limit),
+      },
+    };
+  }
+
   public async cancelBooking(bookingId: string, userId: string): Promise<BookingMutationResult> {
     return this.bookingRepository.cancelBookingAtomic(
       bookingId,

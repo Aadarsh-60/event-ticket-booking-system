@@ -45,6 +45,23 @@ export const resourceIdParamsSchema = z.object({
     .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid resource ID format'),
 });
 
+export function optionalIntQuery(minVal: number, maxVal: number, fieldName: string) {
+  return z.preprocess(
+    (val) => (val === '' || val === undefined ? undefined : Number(val)),
+    z
+      .number()
+      .int(`${fieldName} must be an integer`)
+      .min(minVal, `${fieldName} must be at least ${minVal}`)
+      .max(maxVal, `${fieldName} cannot exceed ${maxVal}`)
+      .optional()
+  );
+}
+
+export const paginationQuerySchema = z.object({
+  page: optionalIntQuery(1, 10000, 'page'),
+  limit: optionalIntQuery(1, 100, 'limit'),
+});
+
 /**
  * Validates req.body against a Zod schema and replaces req.body with parsed output.
  */

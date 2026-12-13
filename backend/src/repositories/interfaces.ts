@@ -104,10 +104,24 @@ export interface BookingMutationResult {
   replayed?: boolean;
 }
 
+export interface PaginatedBookingsResult {
+  bookings: BookingWithEvent[];
+  total: number;
+}
+
+export interface BookingPaginationOptions {
+  page?: number;
+  limit?: number;
+}
+
 export interface IBookingRepository {
   bookTicketsAtomic(input: BookTicketsInput): Promise<BookingMutationResult>;
   addSeatsAtomic(eventId: string, seats: number, nowIso: string): Promise<EventEntity>;
   findByUserId(userId: string): Promise<BookingWithEvent[]>;
+  findByUserIdPaginated?(
+    userId: string,
+    options: BookingPaginationOptions
+  ): Promise<PaginatedBookingsResult>;
   cancelBookingAtomic(
     bookingId: string,
     userId: string,

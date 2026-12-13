@@ -72,4 +72,34 @@ describe('App Health, 404 & Query Validation (Integration)', () => {
     const protectedRes = await request(app).get('/api/events');
     expect(protectedRes.status).toBe(401);
   });
+
+  it('should attach and echo X-Request-Id, reject oversized payloads (> 100kb), restrict CORS, and return 503 on DB outage', async () => {
+    const reqIdRes = await request(app)
+      .get('/api/health')
+      .set('X-Request-Id', 'trace-abc-123');
+    expect(reqIdRes.status).toBe(200);
+    expect(reqIdRes.headers['x-request-id']).toBe('trace-abc-123');
+
+    const generatedIdRes = await request(app).get('/api/health');
+    expect(generatedIdRes.headers['x-request-id']).toBeTruthy();
+
+    const allowedCors = await request(app)
+      .get('/api/health')
+      .set('Origin', 'http://localhost:5173');
+    expect(allowedCors.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+
+    const blockedCors = await request(app)
+      .get('/api/health')
+      .set('Origin', 'https://evil.example.com');
+    expect(blockedCors.headers['access-control-allow-origin']).toBeUndefined();
+
+    const oversizedPayload = { email: 'a@b.com', password: 'Password1!', padding: 'x'.repeat(120 * 1024) };
+    const tooLargeRes = await request(app).post('/api/auth/login').send(oversizedPayload);
+    expect([413, 400]).toContain(tooLargeRes.status);
+
+    await dbCtx.dbManager.close();
+    const downHealth = await request(app).get('/api/health');
+    expect(downHealth.status).toBe(503);
+    expect(downHealth.body.status).toBe('error');
+  });
 });

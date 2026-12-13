@@ -188,8 +188,21 @@ export class PostgresBookingRepository implements IBookingRepository {
   }
 
   public async findByUserId(userId: string): Promise<BookingWithEvent[]> {
-    const result = await this.dbManager.query<BookingWithEventRow>(
-      `SELECT
+    const result = await this.findByUserIdPaginated(userId, {});
+    return result.bookings;
+  }
+
+  public async findByUserIdPaginated(
+    userId: string,
+    options: { page?: number; limit?: number }
+  ): Promise<{ bookings: BookingWithEvent[]; total: number }> {
+    const baseFrom = `
+       FROM bookings b
+       INNER JOIN events e ON e.id = b.event_id
+       WHERE b.user_id = $1
+    `;
+    const selectClause = `
+      SELECT
          b.id,
          b.user_id,
          b.event_id,
@@ -204,25 +217,52 @@ export class PostgresBookingRepository implements IBookingRepository {
          e.category AS event_category,
          e.date_time AS event_date_time,
          e.ticket_price AS event_ticket_price
-       FROM bookings b
-       INNER JOIN events e ON e.id = b.event_id
-       WHERE b.user_id = $1
-       ORDER BY b.booked_at DESC`,
-      [userId]
-    );
+       ${baseFrom}
+       ORDER BY b.booked_at DESC
+    `;
 
-    return result.rows.map((row) => ({
-      ...mapBookingRow(row),
-      event: {
-        id: row.event_id,
-        eventCode: row.event_code,
-        name: row.event_name,
-        venue: row.event_venue,
-        category: row.event_category,
-        dateTime: toIso(row.event_date_time),
-        ticketPrice: Number(row.event_ticket_price),
-      },
-    }));
+    const hasPagination = options.page !== undefined || options.limit !== undefined;
+    let rows: BookingWithEventRow[];
+    let total: number;
+
+    if (!hasPagination) {
+      const result = await this.dbManager.query<BookingWithEventRow>(selectClause, [userId]);
+      rows = result.rows;
+      total = rows.length;
+    } else {
+      const limit = options.limit ?? 20;
+      const page = options.page ?? 1;
+      const offset = (page - 1) * limit;
+
+      const [countRes, rowsRes] = await Promise.all([
+        this.dbManager.query<{ total: string }>(
+          `SELECT COUNT(*)::text AS total FROM bookings WHERE user_id = $1`,
+          [userId]
+        ),
+        this.dbManager.query<BookingWithEventRow>(
+          `${selectClause} LIMIT $2 OFFSET $3`,
+          [userId, limit, offset]
+        ),
+      ]);
+      rows = rowsRes.rows;
+      total = Number(countRes.rows[0].total);
+    }
+
+    return {
+      total,
+      bookings: rows.map((row) => ({
+        ...mapBookingRow(row),
+        event: {
+          id: row.event_id,
+          eventCode: row.event_code,
+          name: row.event_name,
+          venue: row.event_venue,
+          category: row.event_category,
+          dateTime: toIso(row.event_date_time),
+          ticketPrice: Number(row.event_ticket_price),
+        },
+      })),
+    };
   }
 
   public async cancelBookingAtomic(

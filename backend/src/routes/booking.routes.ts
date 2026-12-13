@@ -3,9 +3,11 @@ import { z } from 'zod';
 import type { BookingController } from '../controllers/booking.controller';
 import type { createAuthMiddleware } from '../middleware/auth.middleware';
 import {
+  paginationQuerySchema,
   resourceIdParamsSchema,
   validateBody,
   validateParams,
+  validateQuery,
 } from '../middleware/validate.middleware';
 import { MAX_SEATS_PER_ADD, MAX_TICKETS_PER_BOOKING } from '../services/booking.service';
 
@@ -66,7 +68,7 @@ export function createBookingRouter(
 
   router.use(requireAuth);
 
-  router.get('/me', controller.listMine);
+  router.get('/me', validateQuery(paginationQuerySchema), controller.listMine);
   router.post('/:id/cancel', validateParams(resourceIdParamsSchema), controller.cancel);
 
   return router;

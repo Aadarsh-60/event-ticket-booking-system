@@ -11,6 +11,8 @@ import { NotFoundError } from './domain/errors';
 import { createAuthMiddleware } from './middleware/auth.middleware';
 import { errorHandler } from './middleware/error.middleware';
 import { createRateLimiter } from './middleware/rate-limit.middleware';
+import { createRequestContextMiddleware } from './middleware/request-context.middleware';
+import { validateQuery } from './middleware/validate.middleware';
 import { PostgresAdminRepository } from './repositories/admin.repository';
 import { PostgresBookingRepository } from './repositories/booking.repository';
 import { PostgresEventRepository } from './repositories/event.repository';
@@ -19,7 +21,6 @@ import { createAdminRouter } from './routes/admin.routes';
 import { createAuthRouter } from './routes/auth.routes';
 import { createBookingRouter, createEventBookingRouter } from './routes/booking.routes';
 import { createEventRouter, listEventsQuerySchema } from './routes/event.routes';
-import { validateQuery } from './middleware/validate.middleware';
 import { AdminService } from './services/admin.service';
 import { AuthService } from './services/auth.service';
 import { BookingService } from './services/booking.service';
@@ -33,22 +34,48 @@ export interface AppDependencies {
 export function createApp({ dbManager, config }: AppDependencies): Express {
   const app = express();
 
+  app.disable('x-powered-by');
   if (config.trustProxy) {
     app.set('trust proxy', 1);
   }
 
+  app.use(createRequestContextMiddleware(config.nodeEnv));
   app.use(helmet());
+
+  const allowedOrigins = config.corsOrigin
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
   app.use(
     cors({
-      origin: config.corsOrigin,
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
       credentials: true,
     })
   );
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '100kb' }));
 
-  // Health probe
-  app.get('/api/health', (_req, res) => {
-    res.status(200).json({ status: 'ok' });
+  // Database-verified readiness health probe
+  app.get('/api/health', async (req, res) => {
+    try {
+      await dbManager.ping();
+      res.status(200).json({ status: 'ok' });
+    } catch {
+      res.status(503).json({
+        status: 'error',
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Database connection unavailable',
+          ...(req.requestId ? { requestId: req.requestId } : {}),
+        },
+      });
+    }
   });
 
   // Repositories
@@ -69,6 +96,12 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
 
   // Middleware
   const authMiddleware = createAuthMiddleware(authService);
+  const authRateLimiter = createRateLimiter({
+    windowMs: config.authRateLimitWindowMs,
+    maxRequests: config.authRateLimitMax,
+    keyPrefix: 'auth',
+    message: 'Too many authentication attempts. Please try again later.',
+  });
 
   // Controllers & Routes
   const authController = new AuthController(authService);
@@ -80,7 +113,12 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
   app.get('/api/public/events', validateQuery(listEventsQuerySchema), async (_req, res, next) => {
     try {
       const query = res.locals.validatedQuery as
-        | { sortBy?: 'dateTime' | 'ticketPrice' | 'name' | 'seatsAvailable'; sortOrder?: 'asc' | 'desc'; page?: number; limit?: number }
+        | {
+            sortBy?: 'dateTime' | 'ticketPrice' | 'name' | 'seatsAvailable';
+            sortOrder?: 'asc' | 'desc';
+            page?: number;
+            limit?: number;
+          }
         | undefined;
       const result = await eventService.getUpcomingEvents({
         includePast: false,
@@ -94,13 +132,6 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
     } catch (error) {
       next(error);
     }
-  });
-
-  const authRateLimiter = createRateLimiter({
-    windowMs: config.authRateLimitWindowMs,
-    maxRequests: config.authRateLimitMax,
-    keyPrefix: 'auth',
-    message: 'Too many authentication attempts. Please try again later.',
   });
 
   app.use('/api/auth', createAuthRouter(authController, authMiddleware, authRateLimiter));

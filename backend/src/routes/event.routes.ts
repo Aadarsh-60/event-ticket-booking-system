@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { EventController } from '../controllers/event.controller';
 import type { createAuthMiddleware } from '../middleware/auth.middleware';
 import {
+  optionalIntQuery,
   resourceIdParamsSchema,
   safeTextString,
   validateBody,
@@ -85,17 +86,6 @@ const optionalNumberQuery = z.preprocess(
   (val) => (val === '' || val === undefined ? undefined : Number(val)),
   z.number().finite().min(0, 'Price cannot be negative').optional()
 );
-
-const optionalIntQuery = (minVal: number, maxVal: number, fieldName: string) =>
-  z.preprocess(
-    (val) => (val === '' || val === undefined ? undefined : Number(val)),
-    z
-      .number()
-      .int(`${fieldName} must be an integer`)
-      .min(minVal, `${fieldName} must be at least ${minVal}`)
-      .max(maxVal, `${fieldName} cannot exceed ${maxVal}`)
-      .optional()
-  );
 
 export const listEventsQuerySchema = z.object({
   includePast: z

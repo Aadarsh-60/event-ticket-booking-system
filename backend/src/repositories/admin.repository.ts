@@ -94,17 +94,32 @@ export class PostgresAdminRepository implements IAdminRepository {
           [nowIso]
         ),
         this.dbManager.query<CategoryRow>(
-          `SELECT
-             LOWER(e.category) AS category,
-             COUNT(DISTINCT e.id)::text AS event_count,
-             COALESCE(SUM(DISTINCT_SEATS.seats_available), 0)::text AS available_seats,
-             COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.tickets ELSE 0 END), 0)::text AS booked_seats,
-             COALESCE(SUM(CASE WHEN b.status = 'confirmed' THEN b.total_price ELSE 0 END), 0)::text AS booking_value
-           FROM events e
-           LEFT JOIN (SELECT id, seats_available FROM events) DISTINCT_SEATS ON DISTINCT_SEATS.id = e.id
-           LEFT JOIN bookings b ON b.event_id = e.id
-           GROUP BY LOWER(e.category)
-           ORDER BY COUNT(DISTINCT e.id) DESC, LOWER(e.category) ASC`
+          `WITH cat_events AS (
+             SELECT
+               LOWER(category) AS category,
+               COUNT(*)::text AS event_count,
+               COALESCE(SUM(seats_available), 0)::text AS available_seats
+             FROM events
+             GROUP BY LOWER(category)
+           ),
+           cat_bookings AS (
+             SELECT
+               LOWER(e.category) AS category,
+               COALESCE(SUM(b.tickets) FILTER (WHERE b.status = 'confirmed'), 0)::text AS booked_seats,
+               COALESCE(SUM(b.total_price) FILTER (WHERE b.status = 'confirmed'), 0)::text AS booking_value
+             FROM events e
+             LEFT JOIN bookings b ON b.event_id = e.id
+             GROUP BY LOWER(e.category)
+           )
+           SELECT
+             ce.category,
+             ce.event_count,
+             ce.available_seats,
+             COALESCE(cb.booked_seats, '0') AS booked_seats,
+             COALESCE(cb.booking_value, '0') AS booking_value
+           FROM cat_events ce
+           LEFT JOIN cat_bookings cb ON cb.category = ce.category
+           ORDER BY ce.event_count::int DESC, ce.category ASC`
         ),
         this.dbManager.query<TrendRow>(
           `SELECT
@@ -168,24 +183,10 @@ export class PostgresAdminRepository implements IAdminRepository {
 
     const s = summaryRes.rows[0];
 
-    // Recompute per-category availableSeats safely without join multiplication
-    const categorySeatsRes = await this.dbManager.query<{
-      category: string;
-      available_seats: string;
-    }>(
-      `SELECT LOWER(category) AS category, COALESCE(SUM(seats_available), 0)::text AS available_seats
-       FROM events
-       GROUP BY LOWER(category)`
-    );
-    const availableSeatsByCategory = new Map<string, number>();
-    for (const row of categorySeatsRes.rows) {
-      availableSeatsByCategory.set(row.category, Number(row.available_seats));
-    }
-
     const categoryDistribution: CategoryDistributionItem[] = categoryRes.rows.map((row) => ({
       category: row.category,
       eventCount: Number(row.event_count),
-      availableSeats: availableSeatsByCategory.get(row.category) ?? 0,
+      availableSeats: Number(row.available_seats),
       bookedSeats: Number(row.booked_seats),
       bookingValue: Number(Number(row.booking_value).toFixed(2)),
     }));

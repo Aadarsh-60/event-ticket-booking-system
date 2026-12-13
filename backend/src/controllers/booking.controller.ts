@@ -45,8 +45,9 @@ export class BookingController {
       if (!req.user) {
         throw new UnauthorizedError();
       }
-      const bookings = await this.bookingService.getUserBookings(req.user.sub);
-      res.status(200).json({ bookings });
+      const query = (res.locals.validatedQuery ?? {}) as { page?: number; limit?: number };
+      const result = await this.bookingService.getUserBookingsPaginated(req.user.sub, query);
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

@@ -1,7 +1,7 @@
 {
   "name": "event-ticket-booking-backend",
   "version": "1.0.0",
-  "description": "RESTful API backend for Event Ticket Booking System built with TypeScript, Express, and SQLite following strict TDD.",
+  "description": "RESTful API backend for Event Ticket Booking System built with TypeScript, Express, and PostgreSQL following strict TDD.",
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",

@@ -1,13 +1,40 @@
 import type { NextFunction, Request, Response } from 'express';
 import { AppError, TooManyRequestsError } from '../domain/errors';
 
+interface PgErrorShape {
+  code?: string;
+}
+
+interface HttpBodyParserErrorShape {
+  status?: number;
+  type?: string;
+}
+
+function sendErrorResponse(
+  req: Request,
+  res: Response,
+  statusCode: number,
+  code: string,
+  message: string,
+  details?: unknown
+): void {
+  res.status(statusCode).json({
+    error: {
+      code,
+      message,
+      ...(req.requestId ? { requestId: req.requestId } : {}),
+      ...(details !== undefined ? { details } : {}),
+    },
+  });
+}
+
 /**
- * Centralized error handler mapping domain errors and malformed JSON payloads
- * to consistent JSON error responses without leaking internal stack traces.
+ * Centralized error handler mapping domain errors, malformed JSON, payload limits,
+ * and PostgreSQL SQLSTATE codes without leaking internal SQL or stack traces.
  */
 export function errorHandler(
   err: unknown,
-  _req: Request,
+  req: Request,
   res: Response,
   _next: NextFunction
 ): void {
@@ -15,38 +42,62 @@ export function errorHandler(
     if (err instanceof TooManyRequestsError && err.retryAfterSeconds !== undefined) {
       res.setHeader('Retry-After', String(err.retryAfterSeconds));
     }
-    res.status(err.statusCode).json({
-      error: {
-        code: err.code,
-        message: err.message,
-        ...(err.details !== undefined ? { details: err.details } : {}),
-      },
-    });
+    sendErrorResponse(req, res, err.statusCode, err.code, err.message, err.details);
     return;
   }
 
-  if (
-    err instanceof SyntaxError &&
-    'status' in err &&
-    (err as { status?: number }).status === 400
-  ) {
-    res.status(400).json({
-      error: {
-        code: 'VALIDATION_ERROR',
-        message: 'Malformed JSON request body',
-      },
-    });
+  const parserErr = err as HttpBodyParserErrorShape;
+  if (parserErr?.type === 'entity.too.large' || parserErr?.status === 413) {
+    sendErrorResponse(
+      req,
+      res,
+      413,
+      'PAYLOAD_TOO_LARGE',
+      'Request payload exceeds the maximum allowed size'
+    );
     return;
+  }
+
+  if (err instanceof SyntaxError && parserErr?.status === 400) {
+    sendErrorResponse(req, res, 400, 'VALIDATION_ERROR', 'Malformed JSON request body');
+    return;
+  }
+
+  const pgErr = err as PgErrorShape;
+  if (pgErr && typeof pgErr.code === 'string') {
+    if (pgErr.code === '23505') {
+      sendErrorResponse(req, res, 409, 'CONFLICT', 'Resource already exists');
+      return;
+    }
+    if (pgErr.code === '23503') {
+      sendErrorResponse(
+        req,
+        res,
+        409,
+        'CONFLICT',
+        'Operation blocked by related records constraint'
+      );
+      return;
+    }
+    if (pgErr.code === '22P02' || pgErr.code === '23514') {
+      sendErrorResponse(req, res, 400, 'VALIDATION_ERROR', 'Invalid data value or format');
+      return;
+    }
   }
 
   if (process.env.NODE_ENV !== 'test') {
-    console.error('Unhandled error:', err);
+    console.error(
+      JSON.stringify({
+        timestamp: new Date().toISOString(),
+        level: 'error',
+        requestId: req.requestId,
+        method: req.method,
+        path: (req.originalUrl || req.url).split('?')[0],
+        errorName: err instanceof Error ? err.name : 'UnknownError',
+        errorMessage: err instanceof Error ? err.message : 'Unexpected non-Error thrown',
+      })
+    );
   }
 
-  res.status(500).json({
-    error: {
-      code: 'INTERNAL_SERVER_ERROR',
-      message: 'An unexpected error occurred',
-    },
-  });
+  sendErrorResponse(req, res, 500, 'INTERNAL_SERVER_ERROR', 'An unexpected error occurred');
 }

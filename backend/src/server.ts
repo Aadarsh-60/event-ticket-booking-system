@@ -12,19 +12,48 @@ async function bootstrap(): Promise<void> {
   await runMigrations(dbManager);
 
   if (process.env.AUTO_SEED !== 'false') {
-    await seedDatabase(dbManager);
+    await seedDatabase(dbManager, { nodeEnv: config.nodeEnv });
   }
 
   const app = createApp({ dbManager, config });
   const server = app.listen(config.port, () => {
-    console.log(`Event Ticket Booking API listening on http://localhost:${config.port}`);
+    console.log(
+      JSON.stringify({
+        timestamp: new Date().toISOString(),
+        level: 'info',
+        message: 'EventPass API listening',
+        port: config.port,
+        nodeEnv: config.nodeEnv,
+      })
+    );
   });
 
+  let shuttingDown = false;
   const shutdown = (signal: string): void => {
-    console.log(`Received ${signal}, shutting down gracefully...`);
+    if (shuttingDown) return;
+    shuttingDown = true;
+
+    console.log(
+      JSON.stringify({
+        timestamp: new Date().toISOString(),
+        level: 'info',
+        message: `Received ${signal}, shutting down gracefully`,
+      })
+    );
+
+    const forceTimer = setTimeout(() => {
+      console.error('Forced shutdown after graceful timeout');
+      process.exit(1);
+    }, 10_000);
+    forceTimer.unref();
+
     server.close(async () => {
-      await dbManager.close();
-      process.exit(0);
+      try {
+        await dbManager.close();
+      } finally {
+        clearTimeout(forceTimer);
+        process.exit(0);
+      }
     });
   };
 
@@ -33,6 +62,6 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err) => {
-  console.error('Fatal startup error:', err);
+  console.error('Fatal startup error:', err instanceof Error ? err.message : err);
   process.exit(1);
 });
