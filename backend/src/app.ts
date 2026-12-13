@@ -10,6 +10,7 @@ import type { DatabaseManager } from './db/database';
 import { NotFoundError } from './domain/errors';
 import { createAuthMiddleware } from './middleware/auth.middleware';
 import { errorHandler } from './middleware/error.middleware';
+import { createRateLimiter } from './middleware/rate-limit.middleware';
 import { PostgresAdminRepository } from './repositories/admin.repository';
 import { PostgresBookingRepository } from './repositories/booking.repository';
 import { PostgresEventRepository } from './repositories/event.repository';
@@ -30,6 +31,10 @@ export interface AppDependencies {
 
 export function createApp({ dbManager, config }: AppDependencies): Express {
   const app = express();
+
+  if (config.trustProxy) {
+    app.set('trust proxy', 1);
+  }
 
   app.use(helmet());
   app.use(
@@ -80,7 +85,14 @@ export function createApp({ dbManager, config }: AppDependencies): Express {
     }
   });
 
-  app.use('/api/auth', createAuthRouter(authController, authMiddleware));
+  const authRateLimiter = createRateLimiter({
+    windowMs: config.authRateLimitWindowMs,
+    maxRequests: config.authRateLimitMax,
+    keyPrefix: 'auth',
+    message: 'Too many authentication attempts. Please try again later.',
+  });
+
+  app.use('/api/auth', createAuthRouter(authController, authMiddleware, authRateLimiter));
   app.use('/api/events', createEventBookingRouter(bookingController, authMiddleware));
   app.use('/api/events', createEventRouter(eventController, authMiddleware));
   app.use('/api/bookings', createBookingRouter(bookingController, authMiddleware));

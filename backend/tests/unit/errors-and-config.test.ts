@@ -6,6 +6,7 @@ import {
   ForbiddenError,
   NotFoundError,
   ConflictError,
+  TooManyRequestsError,
 } from '../../src/domain/errors';
 import { loadConfig } from '../../src/config/env';
 
@@ -16,6 +17,7 @@ describe('Domain Error Hierarchy', () => {
     const forbidden = new ForbiddenError('Admin privileges required');
     const notFound = new NotFoundError('Event not found');
     const conflict = new ConflictError('Event code already exists');
+    const rateLimited = new TooManyRequestsError('Too many attempts', 60);
 
     expect(validation).toBeInstanceOf(AppError);
     expect(validation).toBeInstanceOf(Error);
@@ -34,6 +36,10 @@ describe('Domain Error Hierarchy', () => {
 
     expect(conflict.statusCode).toBe(409);
     expect(conflict.code).toBe('CONFLICT');
+
+    expect(rateLimited.statusCode).toBe(429);
+    expect(rateLimited.code).toBe('RATE_LIMIT_EXCEEDED');
+    expect(rateLimited.retryAfterSeconds).toBe(60);
   });
 });
 
@@ -67,13 +73,22 @@ describe('Environment Configuration Loader (PostgreSQL)', () => {
     ).toThrow(/PORT/i);
   });
 
-  it('should reject missing or weak JWT_SECRET in production', () => {
+  it('should reject missing, weak, or default dev JWT_SECRET in production', () => {
     expect(() =>
       loadConfig({
         NODE_ENV: 'production',
         PORT: '4000',
         DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/event_booking',
         JWT_SECRET: 'short',
+      })
+    ).toThrow(/JWT_SECRET/i);
+
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        PORT: '4000',
+        DATABASE_URL: 'postgresql://postgres:postgres@localhost:5433/event_booking',
+        JWT_SECRET: 'dev-only-insecure-secret-change-in-production-32chars',
       })
     ).toThrow(/JWT_SECRET/i);
   });

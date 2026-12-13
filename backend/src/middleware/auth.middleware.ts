@@ -12,7 +12,7 @@ declare global {
 }
 
 export function createAuthMiddleware(authService: AuthService) {
-  function requireAuth(req: Request, _res: Response, next: NextFunction): void {
+  async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       next(new UnauthorizedError('Missing or malformed Authorization header'));
@@ -26,7 +26,7 @@ export function createAuthMiddleware(authService: AuthService) {
     }
 
     try {
-      req.user = authService.verifyToken(token);
+      req.user = await authService.authenticateToken(token);
       next();
     } catch (error) {
       next(error);

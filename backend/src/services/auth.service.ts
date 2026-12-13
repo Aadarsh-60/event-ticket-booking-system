@@ -93,11 +93,19 @@ export class AuthService {
       throw new UnauthorizedError('Invalid email or password');
     }
 
+    if (!user.isActive) {
+      throw new UnauthorizedError('User account has been disabled');
+    }
+
     const token = this.signToken(user);
     return {
       user: toPublicUser(user),
       token,
     };
+  }
+
+  public async logout(userId: string): Promise<void> {
+    await this.userRepository.incrementTokenVersion(userId);
   }
 
   public async getProfile(userId: string): Promise<PublicUser> {
@@ -139,7 +147,9 @@ export class AuthService {
 
   public verifyToken(token: string): AuthTokenPayload {
     try {
-      const decoded = jwt.verify(token, this.options.jwtSecret) as jwt.JwtPayload;
+      const decoded = jwt.verify(token, this.options.jwtSecret, {
+        algorithms: ['HS256'],
+      }) as jwt.JwtPayload;
       if (
         !decoded ||
         typeof decoded.sub !== 'string' ||
@@ -153,6 +163,8 @@ export class AuthService {
         sub: decoded.sub,
         email: decoded.email,
         role: decoded.role,
+        tokenVersion:
+          typeof decoded.tokenVersion === 'number' ? decoded.tokenVersion : undefined,
       };
     } catch (error) {
       if (error instanceof UnauthorizedError) {
@@ -162,14 +174,44 @@ export class AuthService {
     }
   }
 
+  /**
+   * Verifies JWT cryptographic validity and ensures the user still exists,
+   * remains active, and matches the server-side session tokenVersion.
+   */
+  public async authenticateToken(token: string): Promise<AuthTokenPayload> {
+    const payload = this.verifyToken(token);
+    const user = await this.userRepository.findById(payload.sub);
+
+    if (!user) {
+      throw new UnauthorizedError('Authentication session is no longer valid');
+    }
+
+    if (!user.isActive) {
+      throw new UnauthorizedError('User account has been disabled');
+    }
+
+    if (payload.tokenVersion === undefined || payload.tokenVersion !== user.tokenVersion) {
+      throw new UnauthorizedError('Session has been revoked. Please sign in again.');
+    }
+
+    return {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+    };
+  }
+
   private signToken(user: User): string {
     const payload: AuthTokenPayload = {
       sub: user.id,
       email: user.email,
       role: user.role,
+      tokenVersion: user.tokenVersion,
     };
     const signOptions: SignOptions = {
+      algorithm: 'HS256',
       expiresIn: this.options.jwtExpiresIn as SignOptions['expiresIn'],
+      jwtid: crypto.randomUUID(),
     };
     return jwt.sign(payload, this.options.jwtSecret, signOptions);
   }

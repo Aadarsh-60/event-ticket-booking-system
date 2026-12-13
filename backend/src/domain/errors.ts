@@ -45,3 +45,12 @@ export class ConflictError extends AppError {
     super(409, 'CONFLICT', message, details);
   }
 }
+
+export class TooManyRequestsError extends AppError {
+  public readonly retryAfterSeconds?: number;
+
+  constructor(message = 'Too many requests. Please try again later.', retryAfterSeconds?: number) {
+    super(429, 'RATE_LIMIT_EXCEEDED', message);
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}

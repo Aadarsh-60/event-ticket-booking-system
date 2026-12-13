@@ -74,7 +74,7 @@ describe('Auth Routes Integration (/api/auth)', () => {
       expect(dupRes.body.error.code).toBe('CONFLICT');
     });
 
-    it('should return 400 for invalid email, short password, or missing name', async () => {
+    it('should return 400 for invalid email, weak/long/XSS inputs, or missing fields', async () => {
       const badEmail = await request(app).post('/api/auth/register').send({
         name: 'Jane',
         email: 'not-an-email',
@@ -82,18 +82,137 @@ describe('Auth Routes Integration (/api/auth)', () => {
       });
       expect(badEmail.status).toBe(400);
 
-      const shortPw = await request(app).post('/api/auth/register').send({
+      const weakPw = await request(app).post('/api/auth/register').send({
         name: 'Jane',
         email: 'jane@example.com',
-        password: '123',
+        password: 'passwordonly',
       });
-      expect(shortPw.status).toBe(400);
+      expect(weakPw.status).toBe(400);
+
+      const over72Bytes = await request(app).post('/api/auth/register').send({
+        name: 'Jane',
+        email: 'jane@example.com',
+        password: `Aa1${'x'.repeat(70)}`,
+      });
+      expect(over72Bytes.status).toBe(400);
+
+      const xssName = await request(app).post('/api/auth/register').send({
+        name: '<script>alert(1)</script>',
+        email: 'jane@example.com',
+        password: 'StrongPassword123',
+      });
+      expect(xssName.status).toBe(400);
 
       const missingName = await request(app).post('/api/auth/register').send({
         email: 'jane@example.com',
         password: 'StrongPassword123',
       });
       expect(missingName.status).toBe(400);
+    });
+
+    it('should normalize spaced/mixed-case emails and safely resolve concurrent duplicate registrations', async () => {
+      const [r1, r2] = await Promise.all([
+        request(app).post('/api/auth/register').send({
+          name: 'Race User One',
+          email: '  Race.User@Example.COM  ',
+          password: 'StrongPassword123',
+        }),
+        request(app).post('/api/auth/register').send({
+          name: 'Race User Two',
+          email: 'race.user@example.com',
+          password: 'StrongPassword123',
+        }),
+      ]);
+
+      const statuses = [r1.status, r2.status].sort();
+      expect(statuses).toEqual([201, 409]);
+      const created = r1.status === 201 ? r1.body : r2.body;
+      expect(created.user.email).toBe('race.user@example.com');
+    });
+  });
+
+  describe('Session revocation, disabled/deleted users, and rate limiting', () => {
+    it('should invalidate active JWTs upon logout and reject deleted or disabled users (401)', async () => {
+      const reg = await request(app).post('/api/auth/register').send({
+        name: 'Session Tester',
+        email: 'session.tester@example.com',
+        password: 'StrongPassword123',
+      });
+      const token = reg.body.token;
+      const userId = reg.body.user.id;
+
+      const logoutRes = await request(app)
+        .post('/api/auth/logout')
+        .set('Authorization', `Bearer ${token}`);
+      expect(logoutRes.status).toBe(200);
+
+      // Old token immediately rejected
+      const afterLogout = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${token}`);
+      expect(afterLogout.status).toBe(401);
+
+      // Fresh login works
+      const freshLogin = await request(app).post('/api/auth/login').send({
+        email: 'session.tester@example.com',
+        password: 'StrongPassword123',
+      });
+      expect(freshLogin.status).toBe(200);
+      const freshToken = freshLogin.body.token;
+
+      // Disabling user immediately blocks protected routes & new logins
+      await dbCtx.dbManager.query(`UPDATE users SET is_active = FALSE WHERE id = $1`, [userId]);
+      const disabledMe = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${freshToken}`);
+      expect(disabledMe.status).toBe(401);
+
+      const disabledLogin = await request(app).post('/api/auth/login').send({
+        email: 'session.tester@example.com',
+        password: 'StrongPassword123',
+      });
+      expect(disabledLogin.status).toBe(401);
+
+      // Deleted user blocked on protected endpoints
+      await dbCtx.dbManager.query(`DELETE FROM users WHERE id = $1`, [userId]);
+      const deletedRes = await request(app)
+        .get('/api/events')
+        .set('Authorization', `Bearer ${freshToken}`);
+      expect(deletedRes.status).toBe(401);
+    });
+
+    it('should return 429 Too Many Requests when exceeding auth rate limit', async () => {
+      const strictConfig = loadConfig({
+        NODE_ENV: 'test',
+        PORT: '4000',
+        DATABASE_URL: dbCtx.databaseUrl,
+        JWT_SECRET: 'integration-test-jwt-secret-at-least-32-chars',
+        JWT_EXPIRES_IN: '1h',
+        CORS_ORIGIN: 'http://localhost:5173',
+        AUTH_RATE_LIMIT_MAX: '2',
+        AUTH_RATE_LIMIT_WINDOW_MS: '60000',
+      });
+      const rateLimitedApp = createApp({ dbManager: dbCtx.dbManager, config: strictConfig });
+
+      const attempt1 = await request(rateLimitedApp).post('/api/auth/login').send({
+        email: 'nobody@example.com',
+        password: 'WrongPassword1',
+      });
+      expect(attempt1.status).toBe(401);
+
+      const attempt2 = await request(rateLimitedApp).post('/api/auth/login').send({
+        email: 'nobody@example.com',
+        password: 'WrongPassword1',
+      });
+      expect(attempt2.status).toBe(401);
+
+      const blocked = await request(rateLimitedApp).post('/api/auth/login').send({
+        email: 'nobody@example.com',
+        password: 'WrongPassword1',
+      });
+      expect(blocked.status).toBe(429);
+      expect(blocked.body.error.code).toBe('RATE_LIMIT_EXCEEDED');
+      expect(blocked.headers['retry-after']).toBeDefined();
     });
   });
 

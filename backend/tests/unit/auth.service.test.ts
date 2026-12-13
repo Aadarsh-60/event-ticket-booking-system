@@ -127,4 +127,33 @@ describe('AuthService (Unit Tests)', () => {
   it('should reject tampered or expired JWT tokens', () => {
     expect(() => authService.verifyToken('invalid.jwt.token')).toThrow(UnauthorizedError);
   });
+
+  it('should authenticate active user from repository, reject disabled accounts, and revoke sessions on logout', async () => {
+    const reg = await authService.register({
+      name: 'Session User',
+      email: 'session@example.com',
+      password: 'Password123!',
+    });
+
+    const verified = await authService.authenticateToken(reg.token);
+    expect(verified).toEqual({
+      sub: reg.user.id,
+      email: 'session@example.com',
+      role: 'user',
+    });
+
+    await authService.logout(reg.user.id);
+    await expect(authService.authenticateToken(reg.token)).rejects.toThrow(UnauthorizedError);
+
+    const relogin = await authService.login({
+      email: 'session@example.com',
+      password: 'Password123!',
+    });
+
+    await userRepo.updateProfile(reg.user.id, { isActive: false });
+    await expect(authService.authenticateToken(relogin.token)).rejects.toThrow(UnauthorizedError);
+    await expect(
+      authService.login({ email: 'session@example.com', password: 'Password123!' })
+    ).rejects.toThrow(UnauthorizedError);
+  });
 });

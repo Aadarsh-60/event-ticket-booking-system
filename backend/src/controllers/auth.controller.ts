@@ -23,6 +23,18 @@ export class AuthController {
     }
   };
 
+  public logout = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError();
+      }
+      await this.authService.logout(req.user.sub);
+      res.status(200).json({ message: 'Logged out successfully' });
+    } catch (error) {
+      next(error);
+    }
+  };
+
   public me = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       if (!req.user) {

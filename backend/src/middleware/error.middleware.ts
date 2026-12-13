@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { AppError } from '../domain/errors';
+import { AppError, TooManyRequestsError } from '../domain/errors';
 
 /**
  * Centralized error handler mapping domain errors and malformed JSON payloads
@@ -12,6 +12,9 @@ export function errorHandler(
   _next: NextFunction
 ): void {
   if (err instanceof AppError) {
+    if (err instanceof TooManyRequestsError && err.retryAfterSeconds !== undefined) {
+      res.setHeader('Retry-After', String(err.retryAfterSeconds));
+    }
     res.status(err.statusCode).json({
       error: {
         code: err.code,
